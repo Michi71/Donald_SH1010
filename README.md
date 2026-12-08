@@ -17,7 +17,6 @@ inspiration. "Donald SH-1010" is a working title.
 | `engine/` | The synthesizer (`namespace sh1010`), plain C++20, header-only, no JUCE |
 | `plugin/` | JUCE processor, parameters and the front panel |
 | `tests/` | Catch2 tests: processor model, voice, plugin |
-| `doc/` | The documents the model was written from (manuals, schematic, ROM dump) |
 | `JUCE/`, `cmake/`, `modules/clap-juce-extensions/` | submodules: JUCE, the Pamplejuce cmake helpers, the CLAP wrapper |
 
 ## Building
@@ -66,7 +65,9 @@ The panel has one control per control of the instrument. On top of that:
 
 Every number that ties the model to the instrument is in
 [`engine/include/sh1010/calibration.h`](engine/include/sh1010/calibration.h),
-split into what the documents specify and what was chosen.
+split into what the documents specify and what was chosen. The documents
+themselves (owner's manual, service notes, schematic, ROM dump) are not part
+of the repository.
 
 - **Specified** (service notes, owner's manual): the ranges of the LFO, the
   envelope times, the cutoff, portamento and tune; the bender's 1200 cents;
@@ -75,9 +76,9 @@ split into what the documents specify and what was chosen.
   VCF, the envelope's sweep of the cutoff, the bender's reach into the VCF,
   the taper of sliders and pots, mixer and output levels, the shape of the
   envelope curves, the amount of resonance and the saturation of the filter.
-- **The ROM dump** in `doc/Roland_Sh101_8049_ROM/` holds only the first 176
-  bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as the
-  low byte of the address. The processor is therefore a behavioural model
+- **The ROM dump** of the processor that was available holds only the first
+  176 bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as
+  the low byte of the address. The processor is therefore a behavioural model
   written from the manuals, not an emulation of the program.
 - Where the manuals leave a behaviour open, the model's choice is noted in
   `cpu.h`: which key sounds when the last one is released (the one pressed
