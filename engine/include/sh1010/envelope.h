@@ -23,14 +23,14 @@ class Envelope {
 
     // The four sliders, 0..1, and the rate the envelope runs at.
     void set(float attack, float decay, float sustain, float release, double sampleRate) {
-        const double attackSec = cal::kAttackMinSec * std::pow(static_cast<double>(cal::kAttackMaxSec / cal::kAttackMinSec), attack);
-        const double decaySec = cal::kDecayMinSec * std::pow(static_cast<double>(cal::kDecayMaxSec / cal::kDecayMinSec), decay);
-        const double releaseSec = cal::kDecayMinSec * std::pow(static_cast<double>(cal::kDecayMaxSec / cal::kDecayMinSec), release);
-        // The attack reaches 1 on its way to kAttackTarget after attackSec.
-        const double attackTau = attackSec / std::log(kTarget / (kTarget - 1.0));
-        attack_ = 1.0 - std::exp(-1.0 / (attackTau * sampleRate));
-        decay_ = 1.0 - std::exp(-static_cast<double>(cal::kDecayTimeConstants) / (decaySec * sampleRate));
-        release_ = 1.0 - std::exp(-static_cast<double>(cal::kDecayTimeConstants) / (releaseSec * sampleRate));
+        // Time constant of the capacitor through the slider and its series
+        // resistor (see calibration.h).
+        const auto tau = [](float travel, double seriesOhms) {
+            return (seriesOhms + cal::kEnvPotOhms * cal::taperA(travel)) * cal::kEnvCapFarad;
+        };
+        attack_ = 1.0 - std::exp(-1.0 / (tau(attack, cal::kAttackSeriesOhms) * sampleRate));
+        decay_ = 1.0 - std::exp(-1.0 / (tau(decay, cal::kDecaySeriesOhms) * sampleRate));
+        release_ = 1.0 - std::exp(-1.0 / (tau(release, cal::kReleaseSeriesOhms) * sampleRate));
         sustain_ = sustain;
     }
 

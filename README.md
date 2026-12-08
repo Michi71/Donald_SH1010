@@ -65,17 +65,24 @@ The panel has one control per control of the instrument. On top of that:
 
 Every number that ties the model to the instrument is in
 [`engine/include/sh1010/calibration.h`](engine/include/sh1010/calibration.h),
-split into what the documents specify and what was chosen. The documents
-themselves (owner's manual, service notes, schematic, ROM dump) are not part
-of the repository.
+split into what the documents specify, what follows from the parts of the
+circuit and what was chosen. The documents themselves (owner's manual,
+service notes, schematic, ROM dump) are not part of the repository.
 
 - **Specified** (service notes, owner's manual): the ranges of the LFO, the
-  envelope times, the cutoff, portamento and tune; the bender's 1200 cents;
-  the pitch of the keyboard; every behaviour of the processor listed above.
+  cutoff, portamento and tune; the bender's 1200 cents; the pitch of the
+  keyboard; every behaviour of the processor listed above.
+- **From the schematic** (the corrected diagram of the
+  [Open Music Labs wiki](https://www.openmusiclabs.com/wiki/Sh101/)): which
+  sliders are linear and which have an audio taper (LFO rate, both MOD
+  depths, attack, decay, release); the envelope as a 4.7 uF capacitor behind
+  1M sliders, which gives its time constants; the level of the pulse against
+  the saw in the mixer.
 - **Chosen, to be measured on a real unit:** the modulation depths of VCO and
-  VCF, the envelope's sweep of the cutoff, the bender's reach into the VCF,
-  the taper of sliders and pots, mixer and output levels, the shape of the
-  envelope curves, the amount of resonance and the saturation of the filter.
+  VCF (the LFO's amplitude), the envelope's sweep of the cutoff, the bender's
+  reach into the VCF, the levels of sub oscillator and noise, the output
+  level, the taper of the portamento pot, the amount of resonance and the
+  saturation of the filter.
 - **The ROM dump** of the processor that was available holds only the first
   176 bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as
   the low byte of the address. The processor is therefore a behavioural model

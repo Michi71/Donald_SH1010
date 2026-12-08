@@ -173,13 +173,14 @@ TEST_CASE("the envelope keeps the times of the specification", "[voice]") {
     render(synth, 0.4);
     CHECK(synth.envelope() <= 1.0f);
 
-    synth.panel.decay = 0.0f; // 2 ms
+    synth.panel.decay = 0.0f; // a millisecond
     render(synth, 0.05);
     CHECK(synth.envelope() == Approx(0.5).margin(0.01));
 
-    synth.panel.release = 1.0f; // 10 s
+    synth.panel.release = 1.0f; // 4.7 s time constant, a tenth after about 10 s
     synth.noteOff(60);
-    render(synth, 2.5); // one time constant
+    const double tau = (cal::kReleaseSeriesOhms + cal::kEnvPotOhms) * cal::kEnvCapFarad;
+    render(synth, tau);
     CHECK(synth.envelope() == Approx(0.5 * std::exp(-1.0)).margin(0.01));
     synth.panel.release = 0.0f;
     render(synth, 0.05);
@@ -191,7 +192,7 @@ TEST_CASE("GATE+TRIG restarts the envelope for a legato note, GATE does not", "[
     for (const auto mode : {Cpu::GateTrig::GateTrig, Cpu::GateTrig::Gate}) {
         auto synth = plainSynth();
         synth.panel.gateTrig = mode;
-        synth.panel.attack = 0.5f;
+        synth.panel.attack = 0.2f;
         synth.panel.decay = 0.3f;
         synth.panel.sustain = 0.2f;
         synth.noteOn(64);
@@ -224,7 +225,7 @@ TEST_CASE("in LFO mode the envelope repeats at the LFO rate", "[voice]") {
         high = now;
     }
     CHECK(rises == Approx(2.0 * synth.lfoHz()).margin(1.5));
-    CHECK(synth.lfoHz() == Approx(cal::kLfoMinHz * std::pow(cal::kLfoMaxHz / cal::kLfoMinHz, 0.8)).epsilon(0.001));
+    CHECK(synth.lfoHz() == Approx(cal::kLfoMinHz + (cal::kLfoMaxHz - cal::kLfoMinHz) * cal::taperA(0.8)).epsilon(0.001));
 }
 
 TEST_CASE("portamento glides to the new note in the set time", "[voice]") {

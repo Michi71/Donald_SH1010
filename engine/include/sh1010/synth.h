@@ -247,7 +247,8 @@ class Synth {
 
     void applyPanel() {
         applyButtons();
-        const double lfoHz = cal::kLfoMinHz * std::pow(cal::kLfoMaxHz / cal::kLfoMinHz, panel.lfoRate);
+        // The slider sets the integrator's current: the rate follows its taper.
+        const double lfoHz = cal::kLfoMinHz + (cal::kLfoMaxHz - cal::kLfoMinHz) * cal::taperA(panel.lfoRate);
         lfoInc_ = lfoHz / fs_;
         extInc_ = extHz_ / fs_;
         env_.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
@@ -256,13 +257,13 @@ class Synth {
         resonanceTarget_ = panel.resonance * cal::kResonanceMax;
         widthTarget_ = panel.pulseWidth;
         volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain;
-        levelTarget_[0] = panel.pulseLevel * cal::kMixerGain;
-        levelTarget_[1] = panel.sawLevel * cal::kMixerGain;
-        levelTarget_[2] = panel.subLevel * cal::kMixerGain;
-        levelTarget_[3] = panel.noiseLevel * cal::kMixerGain;
+        levelTarget_[0] = panel.pulseLevel * cal::kPulseLevel * cal::kMixerGain;
+        levelTarget_[1] = panel.sawLevel * cal::kSawLevel * cal::kMixerGain;
+        levelTarget_[2] = panel.subLevel * cal::kSubLevel * cal::kMixerGain;
+        levelTarget_[3] = panel.noiseLevel * cal::kNoiseLevel * cal::kMixerGain;
 
-        vcoModSemis_ = panel.vcoMod * panel.vcoMod * cal::kVcoModSemis;
-        vcfModOct_ = panel.vcfMod * panel.vcfMod * cal::kVcfModOctaves;
+        vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
+        vcfModOct_ = static_cast<float>(cal::taperA(panel.vcfMod)) * cal::kVcfModOctaves;
         vcfEnvOct_ = panel.vcfEnv * cal::kVcfEnvOctaves;
         const float lever = modLever_ * panel.lfoMod * panel.lfoMod;
         leverVcoSemis_ = lever * cal::kLeverVcoSemis;

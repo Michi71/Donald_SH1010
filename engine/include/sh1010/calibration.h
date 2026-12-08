@@ -4,16 +4,22 @@
 // Every number that ties the model to the instrument, in one place.
 //
 // "Specified" values come from the service notes (first edition, Nov. 1st
-// 1982) and the owner's manual in doc/. "Chosen" values are not given by any
-// document in doc/: they are placeholders set by reasoning about the circuit
-// and are meant to be replaced by measurements of a real unit.
+// 1982) and the owner's manual. "Schematic" values follow from the parts of
+// the circuit diagram (the corrected one of the Open Music Labs wiki).
+// "Chosen" values are given by neither: they are placeholders set by
+// reasoning about the circuit and are meant to be replaced by measurements of
+// a real unit.
 #pragma once
+
+#include <cmath>
 
 namespace sh1010::cal {
 
 // ---- Specified ------------------------------------------------------------
 
-// Service notes, SPECIFICATIONS.
+// Service notes, SPECIFICATIONS. The envelope times are kept for reference:
+// the model takes them from the parts below, which give 0.9 ms to 4 s for
+// the attack and 3 ms to 10.8 s (to a tenth) for the decay.
 inline constexpr float kLfoMinHz = 0.1f;
 inline constexpr float kLfoMaxHz = 30.0f;
 inline constexpr float kAttackMinSec = 0.0015f;
@@ -38,12 +44,46 @@ inline constexpr int kKeyCount = 32;
 // Service notes, CPU PROGRAM: the sequencer holds 100 steps.
 inline constexpr int kSequencerSteps = 100;
 
+// ---- Schematic ------------------------------------------------------------
+
+// The sliders are 100k "B" (linear) parts except RATE (VR10), the two MOD
+// depths (VR11, VR20) and attack, decay and release (VR22, VR23, VR25), which
+// are "A" (audio taper) parts. An A taper reaches 15 % of its resistance at
+// half travel; base^x runs through that point with a base of 32.
+inline constexpr double kTaperBase = 32.0;
+inline double taperA(double travel) { return (std::pow(kTaperBase, travel) - 1.0) / (kTaperBase - 1.0); }
+
+// The envelope: C59 (4.7 uF) is charged and discharged through a 1M slider
+// wired as a variable resistor, in series with R148 (attack), R141 (decay)
+// and R164 (release). The time constant therefore follows the taper of the
+// slider linearly. At the top that is 4.7 s, which reaches a tenth after
+// 10.8 s: the "10 s" of the specification.
+inline constexpr double kEnvCapFarad = 4.7e-6;
+inline constexpr double kEnvPotOhms = 1.0e6;
+inline constexpr double kAttackSeriesOhms = 220.0;
+inline constexpr double kDecaySeriesOhms = 270.0;
+inline constexpr double kReleaseSeriesOhms = 150.0;
+
+// The source mixer: each slider feeds the filter's summing point through its
+// own resistor, R112 820k (pulse), R111 470k (saw), R110 680k (sub) and
+// R109 150k (noise). Pulse against saw follows from these and the CEM3340's
+// output swings (supply less 1.5 V against two thirds of the supply); the
+// levels the sub oscillator and the noise arrive with are not known, both
+// are set level with the saw.
+inline constexpr float kPulseLevel = 0.77f;
+inline constexpr float kSawLevel = 1.0f;
+inline constexpr float kSubLevel = 1.0f;
+inline constexpr float kNoiseLevel = 1.0f;
+
 // ---- Chosen ---------------------------------------------------------------
 
 // Concert pitch. The adjustment procedure tunes A to 442 Hz; the plugin uses
 // today's 440 Hz and leaves the rest to the TUNE knob.
 inline constexpr double kA4Hz = 440.0;
 
+// The LFO reaches the VCO through 100k into the 1 V/octave summing point and
+// the VCF likewise; the depths below stand for the LFO's amplitude, which the
+// diagram does not give.
 // Depth of the MOD slider of the VCO at its top, in semitones each way.
 inline constexpr float kVcoModSemis = 12.0f;
 // Depth of the MOD slider of the VCF at its top, in octaves each way.
@@ -60,12 +100,10 @@ inline constexpr float kLeverVcfOctaves = 2.0f;
 // a pulse of zero width would be silent, so the model stops short of it).
 inline constexpr float kMinPulseWidth = 0.05f;
 
-// The envelope is an RC design: the attack charges towards a voltage above
-// the peak, decay and release are exponential. The times of the
-// specification are read as "from start to peak" for the attack and as four
-// time constants for decay and release.
-inline constexpr float kAttackTarget = 1.25f;
-inline constexpr float kDecayTimeConstants = 4.0f;
+// The attack charges the capacitor towards a voltage above the peak. With
+// the 4.7 s time constant above, the specified 4 s to the peak put that
+// voltage at 1.75 times the peak.
+inline constexpr float kAttackTarget = 1.75f;
 
 // Feedback gain of the filter with RES at its top. The four-pole loop starts
 // to oscillate at 4, so the oscillation sets in near the top of the slider,
