@@ -1,0 +1,15 @@
+build/
+build-*/
+cmake-build-*/
+.cache/
+.DS_Store
+*.user
+.vscode/
+.idea/
+compile_commands.json
+__pycache__/
+*.pyc
+Builds/*
+!Builds/.gitkeep
+.env
+doc/

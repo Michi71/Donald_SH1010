@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michi71
+//
+// The digital half of the instrument: what the 80C49 does. It reads the
+// keyboard and the function buttons, assigns the key that sounds, runs the
+// arpeggio and the sequencer from the clock, and hands a pitch, a gate and
+// trigger events to the analogue voice.
+//
+// This is a behavioural model written from the service notes ("CPU PROGRAM")
+// and the owner's manual, not an emulation of the mask ROM: the dump in doc/
+// holds only the first 176 bytes of the program. Unlike the processor, which
+// polls everything every 1.5 to 3.5 ms, the model reacts to each event at
+// once, so nothing is quantised to a scan period.
+//
+// Keys are MIDI note numbers. The 32 keys of the instrument are 53 to 84, but
+// any note is accepted, so the plugin is not limited to the short keyboard.
+#pragma once
+
+#include <array>
+#include <bitset>
+#include <cstdint>
+
+#include "calibration.h"
+
+namespace sh1010 {
+
+class Cpu {
+  public:
+    enum class Arp : uint8_t { Off, Up, UpDown, Down };
+    enum class Seq : uint8_t { Off, Load, Play };
+    // The GATE/TRIG switch of the envelope. It also sets the key priority:
+    // last note in GATE+TRIG, lowest note in GATE and LFO.
+    enum class GateTrig : uint8_t { GateTrig, Gate, Lfo };
+    enum class Portamento : uint8_t { On, Off, Auto };
+
+    struct Step {
+        uint8_t note = 60; // key plus the transpose switch at loading time
+        bool rest = false;
+        bool tie = false; // loaded with LEGATO held: joined to the step before
+    };
+
+    static constexpr int kMaxSteps = cal::kSequencerSteps;
+
+    void reset() {
+        physical_.reset();
+        active_.reset();
+        orderCount_ = 0;
+        gate_ = false;
+        glide_ = false;
+        fromSequencer_ = false;
+        arpRunning_ = false;
+        clockReset_ = false;
+        playPos_ = -1;
+        if (seq_ == Seq::Load) seq_ = Seq::Off;
+    }
+
+    // ---- Panel ------------------------------------------------------------
+
+    void setGateTrig(GateTrig mode) { gateTrig_ = mode; }
+    void setPortamento(Portamento mode) { portamento_ = mode; }
+    // The L / M / H switch: -1, 0 or +1 octaves.
+    void setTranspose(int octaves) { transpose_ = octaves; }
+
+    void setArp(Arp mode) {
+        if (mode == arp_) return;
+        arp_ = mode;
+        arpRunning_ = false;
+        if (seq_ == Seq::Off) startArpOrPlayNormally(false);
+    }
+
+    void setSeq(Seq mode) {
+        if (mode == seq_) return;
+        const Seq previous = seq_;
+        seq_ = mode;
+        arpRunning_ = false;
+        switch (mode) {
+        case Seq::Load:
+            if (previous == Seq::Play) {
+                // Editing: loading goes on after the step that is sounding.
+                loadPos_ = playPos_ < 0 ? 0 : playPos_ + 1;
+                freshLoad_ = loadPos_ == 0;
+            } else {
+                loadPos_ = 0;
+                freshLoad_ = true;
+            }
+            leaveSequencerPlay();
+            break;
+        case Seq::Play:
+            playPos_ = -1;
+            gate_ = false;
+            clockReset_ = true;
+            break;
+        case Seq::Off:
+            leaveSequencerPlay();
+            break;
+        }
+    }
+
+    // The HOLD button or the pedal. While loading, the same button is LEGATO.
+    void setHold(bool on) {
+        if (on == hold_) return;
+        hold_ = on;
+        if (!on && seq_ == Seq::Off) {
+            dropReleasedKeys();
+            startArpOrPlayNormally(false);
+        }
+    }
+
+    // The KEY TRANSPOSE button. While loading, the same button is REST.
+    void setKeyTransposeButton(bool down) {
+        if (down == keyTransposeButton_) return;
+        keyTransposeButton_ = down;
+        if (down && seq_ == Seq::Load) storeStep({0, true, false});
+    }
+
+    // ---- Keyboard ---------------------------------------------------------
+
+    void keyDown(int key) {
+        if (key < 0 || key > 127 || physical_[static_cast<size_t>(key)]) return;
+        const bool firstKey = physical_.none();
+        physical_.set(static_cast<size_t>(key));
+
+        if (seq_ != Seq::Load && keyTransposeButton_) {
+            setKeyShiftFrom(key); // the key sets the transposition and is not played
+            return;
+        }
+        if (seq_ == Seq::Play) return; // the sequencer has the voice
+
+        if (holding() && firstKey) { // a new chord replaces the held one
+            active_.reset();
+            orderCount_ = 0;
+        }
+        active_.set(static_cast<size_t>(key));
+        orderAdd(key);
+
+        if (seq_ == Seq::Load)
+            storeStep({static_cast<uint8_t>(clampNote(key + 12 * transpose_)), false, hold_});
+
+        if (gateTrig_ == GateTrig::Lfo || arpOn()) clockReset_ = true;
+        startArpOrPlayNormally(true);
+    }
+
+    void keyUp(int key) {
+        if (key < 0 || key > 127 || !physical_[static_cast<size_t>(key)]) return;
+        physical_.reset(static_cast<size_t>(key));
+        if (!active_[static_cast<size_t>(key)] || holding()) return;
+        active_.reset(static_cast<size_t>(key));
+        orderRemove(key);
+        if (seq_ != Seq::Play) startArpOrPlayNormally(false);
+    }
+
+    void allKeysUp() {
+        physical_.reset();
+        if (holding()) return;
+        active_.reset();
+        orderCount_ = 0;
+        arpRunning_ = false;
+        if (seq_ != Seq::Play) gate_ = false;
+    }
+
+    // ---- Clock (the LFO's square wave, or the external clock) --------------
+
+    void clockRise() {
+        stepRandom();
+        if (seq_ == Seq::Play) {
+            if (length_ == 0) return;
+            playPos_ = (playPos_ + 1) % length_;
+            const Step& step = steps_[static_cast<size_t>(playPos_)];
+            if (step.rest) {
+                gate_ = false;
+                return;
+            }
+            const bool legato = gate_ && step.tie;
+            glide_ = portamento_ == Portamento::On || (portamento_ == Portamento::Auto && legato);
+            sequencerNote_ = step.note;
+            fromSequencer_ = true;
+            gate_ = true;
+            ++trigger_;
+            return;
+        }
+        if (arpRunning_) {
+            const int key = nextArpKey();
+            if (key < 0) return;
+            arpKey_ = key;
+            currentKey_ = key;
+            fromSequencer_ = false;
+            glide_ = portamento_ == Portamento::On;
+            gate_ = true;
+            ++trigger_;
+        }
+    }
+
+    void clockFall() {
+        // A sequencer step sounds for the high half of the clock, unless the
+        // next step is tied to it.
+        if (seq_ != Seq::Play || length_ == 0 || !gate_) return;
+        const Step& next = steps_[static_cast<size_t>((playPos_ + 1) % length_)];
+        if (next.rest || !next.tie) gate_ = false;
+    }
+
+    // ---- What the voice gets ----------------------------------------------
+
+    // The keyboard CV as a MIDI note number: key plus the transpose switch.
+    // The VCF's key follow uses this alone.
+    int note() const { return fromSequencer_ ? sequencerNote_ : currentKey_ + 12 * transpose_; }
+    // KEY TRANSPOSE, in semitones. The processor adds it to the range data,
+    // so it reaches the VCO but not the key follow of the VCF.
+    int keyShift() const { return keyShift_; }
+    bool gate() const { return gate_; }
+    // Counts the notes that start: the envelope restarts on each in GATE+TRIG.
+    uint32_t triggerCount() const { return trigger_; }
+    // Whether the portamento circuit is switched in for the current note.
+    bool glide() const { return glide_; }
+    // The six bits the processor sends to the D/A converter on every clock:
+    // the RANDOM waveform of the modulator.
+    uint8_t random() const { return random_; }
+    // The CLK RST line: the LFO has to start its cycle anew.
+    bool takeClockReset() {
+        const bool reset = clockReset_;
+        clockReset_ = false;
+        return reset;
+    }
+
+    Arp arp() const { return arp_; }
+    Seq seq() const { return seq_; } // leaves Load by itself when the memory is full
+    bool hold() const { return hold_; }
+
+    // ---- Sequencer memory (kept by the battery in the instrument) ----------
+
+    int sequenceLength() const { return length_; }
+    int playPosition() const { return playPos_; }
+    const Step& step(int index) const { return steps_[static_cast<size_t>(index)]; }
+    void setSequence(const Step* steps, int count) {
+        length_ = count < 0 ? 0 : (count > kMaxSteps ? kMaxSteps : count);
+        for (int i = 0; i < length_; ++i) steps_[static_cast<size_t>(i)] = steps[i];
+        playPos_ = -1;
+    }
+    void setKeyShift(int semitones) { keyShift_ = semitones; }
+
+  private:
+    static int clampNote(int note) { return note < 0 ? 0 : (note > 127 ? 127 : note); }
+
+    bool holding() const { return hold_ && seq_ != Seq::Load; }
+    bool arpOn() const { return arp_ != Arp::Off && seq_ == Seq::Off; }
+
+    void orderAdd(int key) {
+        orderRemove(key);
+        order_[static_cast<size_t>(orderCount_++)] = static_cast<uint8_t>(key);
+    }
+
+    void orderRemove(int key) {
+        int kept = 0;
+        for (int i = 0; i < orderCount_; ++i)
+            if (order_[static_cast<size_t>(i)] != key) order_[static_cast<size_t>(kept++)] = order_[static_cast<size_t>(i)];
+        orderCount_ = kept;
+    }
+
+    void dropReleasedKeys() {
+        active_ &= physical_;
+        int kept = 0;
+        for (int i = 0; i < orderCount_; ++i)
+            if (active_[order_[static_cast<size_t>(i)]]) order_[static_cast<size_t>(kept++)] = order_[static_cast<size_t>(i)];
+        orderCount_ = kept;
+    }
+
+    int lowestActive() const {
+        for (int key = 0; key < 128; ++key)
+            if (active_[static_cast<size_t>(key)]) return key;
+        return -1;
+    }
+
+    int nextAbove(int key) const {
+        for (int k = key + 1; k < 128; ++k)
+            if (active_[static_cast<size_t>(k)]) return k;
+        return -1;
+    }
+
+    int nextBelow(int key) const {
+        for (int k = (key > 128 ? 128 : key) - 1; k >= 0; --k)
+            if (active_[static_cast<size_t>(k)]) return k;
+        return -1;
+    }
+
+    // The arpeggio walks the key buffer in the order of the key numbers, not
+    // in the order the keys were pressed. Up & down turns round without
+    // repeating the outer notes.
+    int nextArpKey() {
+        if (active_.none()) return -1;
+        int key = -1;
+        switch (arp_) {
+        case Arp::Up:
+            key = nextAbove(arpKey_);
+            if (key < 0) key = nextAbove(-1);
+            break;
+        case Arp::Down:
+            key = nextBelow(arpKey_);
+            if (key < 0) key = nextBelow(128);
+            break;
+        case Arp::UpDown:
+            key = arpUp_ ? nextAbove(arpKey_) : nextBelow(arpKey_);
+            if (key < 0) {
+                arpUp_ = !arpUp_;
+                key = arpUp_ ? nextAbove(arpKey_) : nextBelow(arpKey_);
+            }
+            if (key < 0) key = arpKey_;
+            break;
+        case Arp::Off:
+            break;
+        }
+        return key;
+    }
+
+    // After the set of keys changed: an arpeggio needs a chord; a single key
+    // is played as usual.
+    void startArpOrPlayNormally(bool keyPressed) {
+        if (arpOn() && active_.count() >= 2) {
+            if (!arpRunning_) {
+                arpRunning_ = true;
+                arpUp_ = true;
+                arpKey_ = arp_ == Arp::Down ? 128 : -1;
+            }
+            gate_ = true;
+            return;
+        }
+        arpRunning_ = false;
+        playNormally(keyPressed);
+    }
+
+    void playNormally(bool keyPressed) {
+        if (orderCount_ == 0) {
+            gate_ = false;
+            return;
+        }
+        const int key = gateTrig_ == GateTrig::GateTrig ? order_[static_cast<size_t>(orderCount_ - 1)] : lowestActive();
+        const bool legato = gate_;
+        if (key != currentKey_ || fromSequencer_ || !legato)
+            glide_ = portamento_ == Portamento::On || (portamento_ == Portamento::Auto && legato);
+        currentKey_ = key;
+        fromSequencer_ = false;
+        gate_ = true;
+        if (keyPressed) ++trigger_;
+    }
+
+    void leaveSequencerPlay() {
+        fromSequencer_ = false;
+        gate_ = false;
+        dropReleasedKeys();
+        if (!physical_.none() && active_.none()) { // keys pressed while the sequencer ran
+            active_ = physical_;
+            orderCount_ = 0;
+            for (int key = 0; key < 128; ++key)
+                if (active_[static_cast<size_t>(key)]) order_[static_cast<size_t>(orderCount_++)] = static_cast<uint8_t>(key);
+        }
+        startArpOrPlayNormally(false);
+    }
+
+    void storeStep(Step step) {
+        if (freshLoad_) { // loading from the start cancels what was there
+            length_ = 0;
+            freshLoad_ = false;
+        }
+        if (loadPos_ < kMaxSteps) {
+            steps_[static_cast<size_t>(loadPos_++)] = step;
+            if (loadPos_ > length_) length_ = loadPos_;
+        }
+        if (loadPos_ >= kMaxSteps) seq_ = Seq::Off; // memory full: back to normal playing
+    }
+
+    // The interval between the key and the lowest C of the keyboard. The
+    // lowest F gives a fifth down, the C keys above give an octave up; keys
+    // beyond that octave fold back into it.
+    void setKeyShiftFrom(int key) {
+        int interval = key - cal::kLowestC;
+        if (interval > 12) interval = (interval - 1) % 12 + 1;
+        if (interval < -12) interval = -((-interval - 1) % 12 + 1);
+        keyShift_ = interval;
+    }
+
+    void stepRandom() {
+        for (int bit = 0; bit < 6; ++bit) { // six fresh bits, not a shifted copy
+            const uint16_t lsb = lfsr_ & 1u;
+            lfsr_ = static_cast<uint16_t>(lfsr_ >> 1);
+            if (lsb) lfsr_ ^= 0xB400u;
+        }
+        random_ = static_cast<uint8_t>(lfsr_ & 0x3Fu);
+    }
+
+    GateTrig gateTrig_ = GateTrig::GateTrig;
+    Portamento portamento_ = Portamento::Off;
+    Arp arp_ = Arp::Off;
+    Seq seq_ = Seq::Off;
+    int transpose_ = 0;
+    bool hold_ = false;
+    bool keyTransposeButton_ = false;
+
+    std::bitset<128> physical_; // keys held down
+    std::bitset<128> active_;   // keys that count: held down, or kept by HOLD
+    std::array<uint8_t, 128> order_{};
+    int orderCount_ = 0;
+
+    int currentKey_ = cal::kLowestC;
+    int sequencerNote_ = cal::kLowestC;
+    bool fromSequencer_ = false;
+    int keyShift_ = 0;
+    bool gate_ = false;
+    bool glide_ = false;
+    uint32_t trigger_ = 0;
+    bool clockReset_ = false;
+
+    bool arpRunning_ = false;
+    bool arpUp_ = true;
+    int arpKey_ = -1;
+
+    std::array<Step, kMaxSteps> steps_{};
+    int length_ = 0;
+    int loadPos_ = 0;
+    int playPos_ = -1;
+    bool freshLoad_ = false;
+
+    uint16_t lfsr_ = 0xACE1u;
+    uint8_t random_ = 0;
+};
+
+} // namespace sh1010

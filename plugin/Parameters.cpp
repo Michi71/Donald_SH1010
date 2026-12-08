@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michi71
+#include "Parameters.h"
+
+namespace sh1010plug {
+
+namespace {
+
+using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
+
+// A slider or knob of the panel: 0..1, shown on the panel's scale of 0 to 10.
+void slider(Layout& layout, const char* paramId, const char* name, float def) {
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{paramId, 1}, name, juce::NormalisableRange<float>(0.0f, 1.0f), def,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(value * 10.0f, 1); })));
+}
+
+void choice(Layout& layout, const char* paramId, const char* name, const juce::StringArray& choices, int def) {
+    layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{paramId, 1}, name, choices, def));
+}
+
+void button(Layout& layout, const char* paramId, const char* name) {
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{paramId, 1}, name, false));
+}
+
+int index(const std::atomic<float>* value) noexcept { return static_cast<int>(value->load() + 0.5f); }
+
+} // namespace
+
+Layout createLayout() {
+    Layout layout;
+    slider(layout, id::lfoRate, "LFO Rate", 0.6f);
+    choice(layout, id::lfoWave, "LFO Waveform", {"Triangle", "Square", "Random", "Noise"}, 0);
+
+    slider(layout, id::vcoMod, "VCO Mod", 0.0f);
+    choice(layout, id::vcoRange, "VCO Range", {"16'", "8'", "4'", "2'"}, 1);
+    slider(layout, id::pulseWidth, "Pulse Width", 0.0f);
+    choice(layout, id::pwmMode, "PWM Mode", {"ENV", "MAN", "LFO"}, 1);
+
+    slider(layout, id::mixPulse, "Pulse Level", 0.0f);
+    slider(layout, id::mixSaw, "Saw Level", 1.0f);
+    slider(layout, id::mixSub, "Sub Osc Level", 0.0f);
+    choice(layout, id::subMode, "Sub Osc Type", {"1 Oct Down", "2 Oct Down", "2 Oct Down Pulse"}, 0);
+    slider(layout, id::mixNoise, "Noise Level", 0.0f);
+
+    slider(layout, id::vcfFreq, "VCF Freq", 0.7f);
+    slider(layout, id::vcfRes, "VCF Res", 0.0f);
+    slider(layout, id::vcfEnv, "VCF Env", 0.3f);
+    slider(layout, id::vcfMod, "VCF Mod", 0.0f);
+    slider(layout, id::vcfKybd, "VCF Kybd", 0.5f);
+
+    choice(layout, id::vcaMode, "VCA Mode", {"ENV", "GATE"}, 0);
+
+    choice(layout, id::gateTrig, "Gate/Trig", {"GATE+TRIG", "GATE", "LFO"}, 0);
+    slider(layout, id::envA, "Attack", 0.0f);
+    slider(layout, id::envD, "Decay", 0.5f);
+    slider(layout, id::envS, "Sustain", 0.7f);
+    slider(layout, id::envR, "Release", 0.3f);
+
+    slider(layout, id::volume, "Volume", 0.8f);
+    slider(layout, id::portaTime, "Portamento Time", 0.0f);
+    choice(layout, id::portaMode, "Portamento Mode", {"ON", "OFF", "AUTO"}, 1);
+    choice(layout, id::transpose, "Transpose", {"L", "M", "H"}, 1);
+    slider(layout, id::bendVco, "Bender VCO", 0.17f);
+    slider(layout, id::bendVcf, "Bender VCF", 0.0f);
+    slider(layout, id::lfoMod, "Bender LFO Mod", 0.3f);
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{id::tune, 1}, "Tune", juce::NormalisableRange<float>(-1.0f, 1.0f), 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(
+            [](float value, int) { return juce::String(juce::roundToInt(value * sh1010::cal::kTuneCents)) + " ct"; })));
+
+    button(layout, id::hold, "Hold");
+    button(layout, id::keyTranspose, "Key Transpose");
+    choice(layout, id::arpMode, "Arpeggio", {"Off", "Up", "U&D", "Down"}, 0);
+    choice(layout, id::seqMode, "Sequencer", {"Off", "Load", "Play"}, 0);
+
+    choice(layout, id::clockSource, "Clock Source", {"LFO", "Host"}, 0);
+    choice(layout, id::clockDivision, "Clock Division", {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"}, 3);
+    return layout;
+}
+
+double stepsPerBeat(int divisionIndex) noexcept {
+    static constexpr double table[] = {1.0, 2.0, 3.0, 4.0, 6.0, 8.0};
+    return table[juce::jlimit(0, 5, divisionIndex)];
+}
+
+PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
+    : lfoRate_(state.getRawParameterValue(id::lfoRate)), lfoWave_(state.getRawParameterValue(id::lfoWave)),
+      vcoMod_(state.getRawParameterValue(id::vcoMod)), vcoRange_(state.getRawParameterValue(id::vcoRange)),
+      pulseWidth_(state.getRawParameterValue(id::pulseWidth)), pwmMode_(state.getRawParameterValue(id::pwmMode)),
+      mixPulse_(state.getRawParameterValue(id::mixPulse)), mixSaw_(state.getRawParameterValue(id::mixSaw)),
+      mixSub_(state.getRawParameterValue(id::mixSub)), subMode_(state.getRawParameterValue(id::subMode)),
+      mixNoise_(state.getRawParameterValue(id::mixNoise)), vcfFreq_(state.getRawParameterValue(id::vcfFreq)),
+      vcfRes_(state.getRawParameterValue(id::vcfRes)), vcfEnv_(state.getRawParameterValue(id::vcfEnv)),
+      vcfMod_(state.getRawParameterValue(id::vcfMod)), vcfKybd_(state.getRawParameterValue(id::vcfKybd)),
+      vcaMode_(state.getRawParameterValue(id::vcaMode)), gateTrig_(state.getRawParameterValue(id::gateTrig)),
+      envA_(state.getRawParameterValue(id::envA)), envD_(state.getRawParameterValue(id::envD)),
+      envS_(state.getRawParameterValue(id::envS)), envR_(state.getRawParameterValue(id::envR)),
+      volume_(state.getRawParameterValue(id::volume)), portaTime_(state.getRawParameterValue(id::portaTime)),
+      portaMode_(state.getRawParameterValue(id::portaMode)), transpose_(state.getRawParameterValue(id::transpose)),
+      bendVco_(state.getRawParameterValue(id::bendVco)), bendVcf_(state.getRawParameterValue(id::bendVcf)),
+      lfoMod_(state.getRawParameterValue(id::lfoMod)), tune_(state.getRawParameterValue(id::tune)),
+      hold_(state.getRawParameterValue(id::hold)), keyTranspose_(state.getRawParameterValue(id::keyTranspose)),
+      arpMode_(state.getRawParameterValue(id::arpMode)), seqMode_(state.getRawParameterValue(id::seqMode)),
+      clockSource_(state.getRawParameterValue(id::clockSource)), clockDivision_(state.getRawParameterValue(id::clockDivision)) {}
+
+void PanelReader::read(sh1010::Panel& panel) const noexcept {
+    using namespace sh1010;
+    panel.lfoRate = lfoRate_->load();
+    panel.lfoWave = static_cast<LfoWave>(index(lfoWave_));
+    panel.vcoMod = vcoMod_->load();
+    panel.range = static_cast<Range>(index(vcoRange_));
+    panel.pulseWidth = pulseWidth_->load();
+    panel.pwmMode = static_cast<PwmMode>(index(pwmMode_));
+    panel.pulseLevel = mixPulse_->load();
+    panel.sawLevel = mixSaw_->load();
+    panel.subLevel = mixSub_->load();
+    panel.subMode = static_cast<SubMode>(index(subMode_));
+    panel.noiseLevel = mixNoise_->load();
+    panel.cutoff = vcfFreq_->load();
+    panel.resonance = vcfRes_->load();
+    panel.vcfEnv = vcfEnv_->load();
+    panel.vcfMod = vcfMod_->load();
+    panel.vcfKybd = vcfKybd_->load();
+    panel.vcaMode = static_cast<VcaMode>(index(vcaMode_));
+    panel.gateTrig = static_cast<Cpu::GateTrig>(index(gateTrig_));
+    panel.attack = envA_->load();
+    panel.decay = envD_->load();
+    panel.sustain = envS_->load();
+    panel.release = envR_->load();
+    panel.volume = volume_->load();
+    panel.portamentoTime = portaTime_->load();
+    panel.portamentoMode = static_cast<Cpu::Portamento>(index(portaMode_));
+    panel.transpose = index(transpose_) - 1;
+    panel.bendVco = bendVco_->load();
+    panel.bendVcf = bendVcf_->load();
+    panel.lfoMod = lfoMod_->load();
+    panel.tune = tune_->load();
+    panel.hold = hold_->load() > 0.5f;
+    panel.keyTranspose = keyTranspose_->load() > 0.5f;
+    panel.arp = static_cast<Cpu::Arp>(index(arpMode_));
+    panel.seq = static_cast<Cpu::Seq>(index(seqMode_));
+}
+
+} // namespace sh1010plug

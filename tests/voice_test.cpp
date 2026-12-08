@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michi71
+//
+// The analogue voice and the way the processor model drives it: pitch,
+// sub oscillator, filter, envelope, portamento, and the clocked modes.
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <vector>
+
+#include <sh1010/synth.h>
+
+using namespace sh1010;
+using Catch::Approx;
+
+namespace {
+
+constexpr double kRate = 48000.0;
+
+std::vector<float> render(Synth& synth, double seconds) {
+    std::vector<float> out(static_cast<size_t>(seconds * kRate));
+    synth.render(out.data(), static_cast<int>(out.size()));
+    return out;
+}
+
+// The frequency from the upward zero crossings of the second half.
+double frequency(const std::vector<float>& x) {
+    int count = 0;
+    size_t first = 0, last = 0;
+    for (size_t i = x.size() / 2 + 1; i < x.size(); ++i) {
+        if (x[i - 1] < 0.0f && x[i] >= 0.0f) {
+            if (count == 0) first = i;
+            last = i;
+            ++count;
+        }
+    }
+    return count > 1 ? (count - 1) * kRate / static_cast<double>(last - first) : 0.0;
+}
+
+float peak(const std::vector<float>& x) {
+    float value = 0.0f;
+    for (const float sample : x) value = std::max(value, std::abs(sample));
+    return value;
+}
+
+// A plain sawtooth through an open filter, the VCA following the gate.
+Synth plainSynth() {
+    Synth synth;
+    synth.panel = Panel{};
+    synth.panel.vcaMode = VcaMode::Gate;
+    synth.panel.cutoff = 1.0f;
+    synth.prepare(kRate);
+    return synth;
+}
+
+double semitones(double a, double b) { return 12.0 * std::log2(a / b); }
+
+} // namespace
+
+TEST_CASE("8', transpose M: the keys sound at concert pitch", "[voice]") {
+    auto synth = plainSynth();
+    synth.noteOn(69);
+    CHECK(frequency(render(synth, 0.5)) == Approx(440.0).epsilon(0.001));
+    synth.noteOff(69);
+    synth.noteOn(60);
+    CHECK(frequency(render(synth, 0.5)) == Approx(261.626).epsilon(0.001));
+}
+
+TEST_CASE("range, transpose, key transpose and tune move the VCO", "[voice]") {
+    auto synth = plainSynth();
+    synth.noteOn(69);
+    synth.panel.range = Range::Feet16;
+    CHECK(frequency(render(synth, 0.5)) == Approx(220.0).epsilon(0.001));
+    synth.panel.range = Range::Feet2;
+    CHECK(frequency(render(synth, 0.5)) == Approx(1760.0).epsilon(0.001));
+    synth.panel.range = Range::Feet8;
+    synth.panel.transpose = -1;
+    CHECK(frequency(render(synth, 0.5)) == Approx(220.0).epsilon(0.001));
+    synth.panel.transpose = 0;
+    synth.cpu().setKeyShift(7);
+    CHECK(semitones(frequency(render(synth, 0.5)), 440.0) == Approx(7.0).margin(0.01));
+    synth.cpu().setKeyShift(0);
+    synth.panel.tune = 1.0f;
+    CHECK(semitones(frequency(render(synth, 0.5)), 440.0) == Approx(0.5).margin(0.01));
+}
+
+TEST_CASE("the bender reaches an octave at full sensitivity", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.bendVco = 1.0f;
+    synth.noteOn(69);
+    synth.setBender(1.0f);
+    CHECK(frequency(render(synth, 0.5)) == Approx(880.0).epsilon(0.001));
+    synth.setBender(-1.0f);
+    CHECK(frequency(render(synth, 0.5)) == Approx(220.0).epsilon(0.001));
+}
+
+TEST_CASE("the sub oscillator sits one or two octaves below", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.sawLevel = 0.0f;
+    synth.panel.subLevel = 1.0f;
+    synth.noteOn(69);
+    synth.panel.subMode = SubMode::OneOctave;
+    CHECK(frequency(render(synth, 0.5)) == Approx(220.0).epsilon(0.001));
+    synth.panel.subMode = SubMode::TwoOctaves;
+    CHECK(frequency(render(synth, 0.5)) == Approx(110.0).epsilon(0.001));
+    synth.panel.subMode = SubMode::TwoOctavesPulse;
+    CHECK(frequency(render(synth, 0.5)) == Approx(110.0).epsilon(0.001));
+}
+
+TEST_CASE("pulse: the width slider narrows it, and it never falls silent", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.sawLevel = 0.0f;
+    synth.panel.pulseLevel = 1.0f;
+    synth.noteOn(57);
+    const auto square = render(synth, 0.5);
+    synth.panel.pulseWidth = 1.0f;
+    const auto narrow = render(synth, 0.5);
+    CHECK(frequency(square) == Approx(220.0).epsilon(0.001));
+    CHECK(peak(narrow) > 0.05f);
+
+    // the share of the time the wave spends high
+    const auto high = [](const std::vector<float>& x) {
+        const float half = 0.5f * peak(x);
+        size_t count = 0;
+        for (size_t i = x.size() / 2; i < x.size(); ++i) count += x[i] > half ? 1u : 0u;
+        return static_cast<double>(count) / static_cast<double>(x.size() / 2);
+    };
+    CHECK(high(square) == Approx(0.5).margin(0.06));
+    CHECK(high(narrow) < 0.12);
+}
+
+TEST_CASE("the filter oscillates at the cutoff and follows the keyboard", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.sawLevel = 0.0f;
+    synth.panel.resonance = 1.0f;
+    synth.panel.cutoff = 0.6f;
+    synth.noteOn(cal::kLowestC);
+    render(synth, 2.0);
+    const auto tone = render(synth, 1.0);
+    const double expected = cal::kCutoffMinHz * std::pow(cal::kCutoffMaxHz / cal::kCutoffMinHz, 0.6);
+    CHECK(peak(tone) > 0.05f);
+    CHECK(frequency(tone) == Approx(expected).epsilon(0.005));
+
+    synth.panel.vcfKybd = 1.0f; // an octave up on the keys: an octave up in the cutoff
+    synth.noteOff(cal::kLowestC);
+    synth.noteOn(cal::kLowestC + 12);
+    render(synth, 1.0);
+    CHECK(frequency(render(synth, 1.0)) == Approx(2.0 * expected).epsilon(0.005));
+}
+
+TEST_CASE("the closed filter takes the overtones away", "[voice]") {
+    auto synth = plainSynth();
+    synth.noteOn(45);
+    const float open = peak(render(synth, 0.5));
+    synth.panel.cutoff = 0.0f;
+    render(synth, 0.5);
+    const float closed = peak(render(synth, 0.5));
+    CHECK(open > 0.1f);
+    CHECK(closed < 0.02f * open);
+}
+
+TEST_CASE("the envelope keeps the times of the specification", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.vcaMode = VcaMode::Env;
+    synth.panel.sustain = 0.5f;
+
+    synth.panel.attack = 1.0f; // 4 s to the peak
+    synth.noteOn(60);
+    render(synth, 3.8);
+    CHECK(synth.envelope() < 1.0f);
+    CHECK(synth.envelope() > 0.9f);
+    render(synth, 0.4);
+    CHECK(synth.envelope() <= 1.0f);
+
+    synth.panel.decay = 0.0f; // 2 ms
+    render(synth, 0.05);
+    CHECK(synth.envelope() == Approx(0.5).margin(0.01));
+
+    synth.panel.release = 1.0f; // 10 s
+    synth.noteOff(60);
+    render(synth, 2.5); // one time constant
+    CHECK(synth.envelope() == Approx(0.5 * std::exp(-1.0)).margin(0.01));
+    synth.panel.release = 0.0f;
+    render(synth, 0.05);
+    CHECK(synth.envelope() < 0.001f);
+    CHECK(peak(render(synth, 0.1)) < 1.0e-4f);
+}
+
+TEST_CASE("GATE+TRIG restarts the envelope for a legato note, GATE does not", "[voice]") {
+    for (const auto mode : {Cpu::GateTrig::GateTrig, Cpu::GateTrig::Gate}) {
+        auto synth = plainSynth();
+        synth.panel.gateTrig = mode;
+        synth.panel.attack = 0.5f;
+        synth.panel.decay = 0.3f;
+        synth.panel.sustain = 0.2f;
+        synth.noteOn(64);
+        render(synth, 1.5);
+        const float settled = synth.envelope();
+        synth.noteOn(60); // legato, and the lowest key as well
+        render(synth, 0.05);
+        if (mode == Cpu::GateTrig::GateTrig)
+            CHECK(synth.envelope() > settled + 0.2f);
+        else
+            CHECK(synth.envelope() == Approx(settled).margin(0.02));
+    }
+}
+
+TEST_CASE("in LFO mode the envelope repeats at the LFO rate", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.gateTrig = Cpu::GateTrig::Lfo;
+    synth.panel.sustain = 1.0f;
+    synth.panel.release = 0.0f;
+    synth.panel.lfoRate = 0.8f;
+    synth.prepare(kRate);
+    synth.noteOn(60);
+    int rises = 0;
+    bool high = false;
+    std::vector<float> block(48);
+    for (int i = 0; i < 2000; ++i) { // two seconds
+        synth.render(block.data(), 48);
+        const bool now = synth.envelope() > 0.5f;
+        if (now && !high) ++rises;
+        high = now;
+    }
+    CHECK(rises == Approx(2.0 * synth.lfoHz()).margin(1.5));
+    CHECK(synth.lfoHz() == Approx(cal::kLfoMinHz * std::pow(cal::kLfoMaxHz / cal::kLfoMinHz, 0.8)).epsilon(0.001));
+}
+
+TEST_CASE("portamento glides to the new note in the set time", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.portamentoMode = Cpu::Portamento::On;
+    synth.panel.portamentoTime = 1.0f; // 5 s
+    synth.noteOn(57);
+    render(synth, 0.2);
+    synth.panel.portamentoMode = Cpu::Portamento::Off;
+    synth.noteOff(57);
+    synth.noteOn(57);
+    render(synth, 0.2); // now exactly on 220 Hz
+    synth.panel.portamentoMode = Cpu::Portamento::On;
+    synth.noteOn(69);
+    const double early = frequency(render(synth, 0.5));
+    CHECK(early > 225.0);
+    CHECK(early < 400.0);
+    render(synth, 6.0);
+    CHECK(frequency(render(synth, 0.5)) == Approx(440.0).epsilon(0.01));
+}
+
+TEST_CASE("the arpeggio and the sequencer run from the LFO clock", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.lfoRate = 1.0f; // 30 Hz
+    synth.panel.arp = Cpu::Arp::Up;
+    synth.prepare(kRate);
+    synth.noteOn(60);
+    synth.noteOn(64);
+    synth.noteOn(67);
+    std::vector<float> block(64);
+    std::vector<int> notes;
+    for (int i = 0; i < 400; ++i) {
+        synth.render(block.data(), 64);
+        if (notes.empty() || notes.back() != synth.cpu().note()) notes.push_back(synth.cpu().note());
+    }
+    REQUIRE(notes.size() >= 6);
+    CHECK(notes[0] == 60); // the key press restarts the clock: the pattern begins at once
+    CHECK(notes[1] == 64);
+    CHECK(notes[2] == 67);
+    CHECK(notes[3] == 60);
+    CHECK(static_cast<double>(notes.size()) == Approx(30.0 * 400.0 * 64.0 / kRate).margin(2.0));
+}
+
+TEST_CASE("with an external clock the steps follow it, not the LFO", "[voice]") {
+    auto synth = plainSynth();
+    synth.panel.lfoRate = 1.0f;
+    synth.panel.arp = Cpu::Arp::Up;
+    synth.prepare(kRate);
+    synth.setExternalClock(true, 4.0);
+    synth.syncExternalClock(0.0);
+    synth.noteOn(60);
+    synth.noteOn(64);
+    std::vector<float> block(64);
+    int changes = 0;
+    int last = -1;
+    for (int i = 0; i < 1500; ++i) { // two seconds
+        synth.render(block.data(), 64);
+        if (synth.cpu().note() != last) ++changes;
+        last = synth.cpu().note();
+    }
+    CHECK(changes == Approx(8.0).margin(1.5));
+}
+
+TEST_CASE("the output stays finite and within bounds with everything turned up", "[voice]") {
+    Synth synth;
+    Panel& p = synth.panel;
+    p.pulseLevel = p.sawLevel = p.subLevel = p.noiseLevel = 1.0f;
+    p.resonance = 1.0f;
+    p.vcfEnv = p.vcfMod = p.vcoMod = 1.0f;
+    p.lfoWave = LfoWave::Noise;
+    p.volume = 1.0f;
+    for (const double rate : {44100.0, 96000.0}) {
+        synth.prepare(rate);
+        synth.noteOn(84);
+        std::vector<float> out(static_cast<size_t>(rate));
+        synth.render(out.data(), static_cast<int>(out.size()));
+        for (const float sample : out) REQUIRE(std::isfinite(sample));
+        CHECK(peak(out) < 2.0f);
+        CHECK(peak(out) > 0.05f);
+    }
+}
