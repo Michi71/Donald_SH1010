@@ -144,7 +144,8 @@ TEST_CASE("the filter oscillates at the cutoff and follows the keyboard", "[voic
     synth.noteOn(cal::kLowestC);
     render(synth, 2.0);
     const auto tone = render(synth, 1.0);
-    const double expected = cal::kCutoffMinHz * std::pow(cal::kCutoffMaxHz / cal::kCutoffMinHz, 0.6);
+    // The FREQ slider is loaded by the 200k it feeds: 0.6 of its travel is 0.536 of the range.
+    const double expected = cal::kCutoffMinHz * std::pow(cal::kCutoffMaxHz / cal::kCutoffMinHz, cal::loaded(0.6, cal::kVcfFreqLoad));
     CHECK(peak(tone) > 0.05f);
     CHECK(frequency(tone) == Approx(expected).epsilon(0.005));
 

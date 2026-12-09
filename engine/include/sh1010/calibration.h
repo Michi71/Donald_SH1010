@@ -67,13 +67,37 @@ inline constexpr double kReleaseSeriesOhms = 150.0;
 // The source mixer: each slider feeds the filter's summing point through its
 // own resistor, R112 820k (pulse), R111 470k (saw), R110 680k (sub) and
 // R109 150k (noise). Pulse against saw follows from these and the CEM3340's
-// output swings (supply less 1.5 V against two thirds of the supply); the
-// levels the sub oscillator and the noise arrive with are not known, both
-// are set level with the saw.
+// output swings (supply less 1.5 V against two thirds of the supply). The
+// sub oscillator is the 4013's output, a swing of the full supply, which
+// reaches its slider through 47k (R181, R182) and so arrives at 100k/147k
+// of it. The level the noise arrives with is not known; it is set level
+// with the saw.
 inline constexpr float kPulseLevel = 0.77f;
 inline constexpr float kSawLevel = 1.0f;
-inline constexpr float kSubLevel = 1.0f;
+inline constexpr float kSubLevel = 0.68f;
 inline constexpr float kNoiseLevel = 1.0f;
+
+// The filter's control voltage is summed by IC18b (feedback R192 33k): FREQ
+// through R186 200k from a slider across the 15 V supply, ENV through R189
+// 100k and MOD through R191 100k. The specified range of FREQ, 10 Hz to
+// 20 kHz or 11 octaves over 15 V at 200k, fixes the scale: an input of 100k
+// moves the cutoff by 1.46 octaves a volt.
+//
+// A slider that feeds such a resistor is loaded by it and gives less than
+// its travel in the middle: with the slider's resistance r times the load's,
+// x / (1 + r x (1 - x)).
+inline double loaded(double fraction, double potOverLoad) { return fraction / (1.0 + potOverLoad * fraction * (1.0 - fraction)); }
+inline constexpr double kVcfFreqLoad = 0.5; // 100k slider into 200k
+inline constexpr double kVcfEnvLoad = 1.0;  // 100k slider into 100k
+inline constexpr double kVcfModLoad = 1.0;
+
+// Sweep of the ENV slider of the VCF at its top, in octaves: the envelope's
+// peak times the scale above. The peak is not read from the diagram but
+// follows from the attack, which charges C59 towards the supply and by the
+// specification takes 4 s to the peak with the 4.7 s time constant: the
+// peak is at 15 V / 1.75 = 8.6 V. With the tolerances of the slider and the
+// rounded specification this is good to about two octaves.
+inline constexpr float kVcfEnvOctaves = 12.5f;
 
 // ---- Chosen ---------------------------------------------------------------
 
@@ -88,8 +112,6 @@ inline constexpr double kA4Hz = 440.0;
 inline constexpr float kVcoModSemis = 12.0f;
 // Depth of the MOD slider of the VCF at its top, in octaves each way.
 inline constexpr float kVcfModOctaves = 5.0f;
-// Sweep of the ENV slider of the VCF at its top, in octaves.
-inline constexpr float kVcfEnvOctaves = 10.0f;
 // Bender to VCF with the sensitivity slider at its top, in octaves each way.
 inline constexpr float kBendVcfOctaves = 4.0f;
 // LFO MOD (bender lever pushed away): depth at the knob's top.

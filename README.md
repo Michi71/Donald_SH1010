@@ -96,8 +96,8 @@ character of the noise variation are chosen (see `calibration.h`).
 (`SH01A_PATCHx_yy.PRM`, `SH01A_PTNx_yy.PRM` of its backup folder) and sets
 the panel or the sequencer from it. Of a pattern step with several notes the
 first is taken. Roland does not document how the switch positions are
-stored: their mapping in `plugin/PatchImport.cpp` is concluded from a
-handful of patches and may need correcting.
+stored; the mapping in `plugin/PatchImport.cpp` was checked with test files
+against the panel a public patch visualizer draws for them.
 
 ## Sources and open points
 
@@ -114,13 +114,16 @@ service notes, schematic, ROM dump) are not part of the repository.
   [Open Music Labs wiki](https://www.openmusiclabs.com/wiki/Sh101/)): which
   sliders are linear and which have an audio taper (LFO rate, both MOD
   depths, attack, decay, release); the envelope as a 4.7 uF capacitor behind
-  1M sliders, which gives its time constants; the level of the pulse against
-  the saw in the mixer.
+  1M sliders, which gives its time constants; the levels of the pulse and of
+  the sub oscillator against the saw in the mixer; the scale of the filter's
+  control inputs and the way their sliders are loaded; from that scale and
+  the envelope's peak (inferred from the attack time, good to about two
+  octaves) the envelope's sweep of the cutoff.
 - **Chosen, to be measured on a real unit:** the modulation depths of VCO and
-  VCF (the LFO's amplitude), the envelope's sweep of the cutoff, the bender's
-  reach into the VCF, the levels of sub oscillator and noise, the output
-  level, the taper of the portamento pot, the amount of resonance and the
-  saturation of the filter.
+  VCF (the LFO's amplitude), the bender's reach into the VCF, the level of
+  the noise, the output level, the taper of the portamento pot, the amount of
+  resonance and the saturation of the filter. Neither the service notes nor
+  any measurement found in public gives these.
 - **The ROM dump** of the processor that was available holds only the first
   176 bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as
   the low byte of the address. The processor is therefore a behavioural model

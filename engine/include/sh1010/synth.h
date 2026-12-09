@@ -352,7 +352,7 @@ class Synth {
         extInc_ = extHz_ / fs_;
         for (auto& voice : voices_) voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
 
-        cutoffTarget_ = panel.cutoff * std::log2(cal::kCutoffMaxHz / cal::kCutoffMinHz);
+        cutoffTarget_ = static_cast<float>(cal::loaded(panel.cutoff, cal::kVcfFreqLoad)) * std::log2(cal::kCutoffMaxHz / cal::kCutoffMinHz);
         resonanceTarget_ = panel.resonance * cal::kResonanceMax;
         widthTarget_ = panel.pulseWidth;
         volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain * (assign_ == Assign::Unison ? cal::kUnisonGain : 1.0f);
@@ -362,8 +362,8 @@ class Synth {
         levelTarget_[3] = panel.noiseLevel * cal::kNoiseLevel * cal::kMixerGain;
 
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
-        vcfModOct_ = static_cast<float>(cal::taperA(panel.vcfMod)) * cal::kVcfModOctaves;
-        vcfEnvOct_ = panel.vcfEnv * cal::kVcfEnvOctaves;
+        vcfModOct_ = static_cast<float>(cal::loaded(cal::taperA(panel.vcfMod), cal::kVcfModLoad)) * cal::kVcfModOctaves;
+        vcfEnvOct_ = static_cast<float>(cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad)) * cal::kVcfEnvOctaves;
         const float lever = modLever_ * panel.lfoMod * panel.lfoMod;
         leverVcoSemis_ = lever * cal::kLeverVcoSemis;
         leverVcfOct_ = lever * cal::kLeverVcfOctaves;

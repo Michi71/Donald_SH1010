@@ -64,10 +64,11 @@ ImportedPatch parseSh01aPatch(const juce::String& text) {
     };
     const auto choice = [&patch](const char* paramId, int index) { patch.values.push_back({paramId, static_cast<float>(index)}); };
 
-    // Roland does not document how the switches are stored. The orders
-    // below are those of the manual's lists; that the three-way switches
-    // count from their bottom position, and which waveform is which number,
-    // is concluded from a set of patches and may need correcting.
+    // Roland does not document how the switches are stored. The numbers
+    // below were checked with test files against the panel that the
+    // Synthesizer Patch Visualizer (spv.repulsor.net) draws for them: the
+    // slide switches count from their bottom position, the rotary ones from
+    // the left, and portamento is stored as off, on, auto.
 
     // LFO WAVE FORM: sawtooth, reverse sawtooth, triangle, square, random,
     // noise as 0..5.
@@ -78,13 +79,14 @@ ImportedPatch parseSh01aPatch(const juce::String& text) {
     choice(id::vcoRange, juce::jlimit(0, 5, get("VcoRange", 3)));
     choice(id::transpose, 1);
 
-    choice(id::pwmMode, juce::jlimit(0, 2, get("VcoPwmSource", 1)));    // ENV, MAN, LFO
+    static constexpr int pwmSource[] = {1, 0, 2};                       // stored: MAN, ENV, LFO
+    choice(id::pwmMode, pwmSource[juce::jlimit(0, 2, get("VcoPwmSource", 0))]);
     choice(id::subMode, 2 - juce::jlimit(0, 2, get("MixSubType", 2)));  // 2 is "1 OCT DOWN"
     choice(id::vcaMode, 1 - juce::jlimit(0, 1, get("VcaEnvMode", 1)));  // 1 is ENV
     choice(id::gateTrig, 2 - juce::jlimit(0, 2, get("EnvTrgMode", 2))); // 2 is GATE+TRIG
 
-    // PORTAMENTO: off, auto, on.
-    static constexpr int portamento[] = {1, 2, 0};
+    // PORTAMENTO, stored: off, on, auto.
+    static constexpr int portamento[] = {1, 0, 2};
     choice(id::portaMode, portamento[juce::jlimit(0, 2, get("PortamentoMode", 0))]);
 
     // ASSIGN: mono, unison, poly, chord; the chord's voices 2 to 4 with

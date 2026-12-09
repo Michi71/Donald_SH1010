@@ -185,7 +185,7 @@ TEST_CASE("a patch file of the SH-01A sets the panel", "[plugin][patch]") {
     CHECK(choice(processor, sh1010plug::id::subMode) == 0);   // 1 oct down
     CHECK(choice(processor, sh1010plug::id::vcaMode) == 0);   // ENV
     CHECK(choice(processor, sh1010plug::id::gateTrig) == 1);  // GATE
-    CHECK(choice(processor, sh1010plug::id::portaMode) == 2); // AUTO
+    CHECK(choice(processor, sh1010plug::id::portaMode) == 0); // 1 is ON
     CHECK(value(sh1010plug::id::chord2) == 1.0f);
     CHECK(value(sh1010plug::id::chordShift2) == -5.0f);
 
