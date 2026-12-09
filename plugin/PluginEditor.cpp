@@ -324,6 +324,11 @@ void DonaldSH1010Editor::buildStrip() {
     toggle(lfoInvert_, id::lfoInvert, 78);
     lfoKeyTrigger_.setTooltip("Every key restarts the LFO");
     toggle(lfoKeyTrigger_, id::lfoKeyTrigger, 110);
+    vcoModSnap_.setTooltip("The depth of the VCO's MOD slider in whole semitones");
+    toggle(vcoModSnap_, id::vcoModSnap, 92);
+    envFull_.setTooltip("The ENV slider of the VCF sweeps 12.5 octaves instead of 8");
+    toggle(envFull_, id::envFull, 88);
+    bar("VEL > ENV", 64, velToEnv_, id::velToEnv, "How far the key velocity deepens the filter's envelope");
     jassert(x <= kWidth);
 }
 

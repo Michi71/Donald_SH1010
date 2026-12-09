@@ -210,6 +210,13 @@ inline constexpr float kDoublingRateHz = 0.43f;
 // Filter FM: a source of the VCO on the cutoff, in octaves each way with the
 // amount at its top; the amount works by its square. As measured there.
 inline constexpr float kFilterFmOctaves = 2.0f;
+// ENV FULL widens the ENV slider's sweep 1.6 times there: 12.5 octaves at
+// the top, which is also what the diagram had pointed to.
+inline constexpr float kVcfEnvFullOctaves = 12.5f;
+// Velocity into the depth of the filter's envelope, in octaves at the top
+// of the slider and the hardest touch. There a middling touch adds 4.8
+// octaves; the slider's curve there is not followed.
+inline constexpr float kVelocityEnvOctaves = 9.5f;
 
 // The VCA in GATE mode follows the gate through a short RC.
 inline constexpr float kGateAttackSec = 0.001f;

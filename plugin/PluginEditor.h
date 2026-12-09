@@ -62,7 +62,8 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     std::array<juce::Slider, 6> amounts_; // velocity and aftertouch to VCF and VCA, drive, doubling
     std::array<juce::ToggleButton, 4> fmSource_;
     juce::Slider fmAmount_;
-    juce::ToggleButton filter12_{"12 dB"}, lfoInvert_{"LFO INV"}, lfoKeyTrigger_{"LFO KEY TRIG"};
+    juce::ToggleButton filter12_{"12 dB"}, lfoInvert_{"LFO INV"}, lfoKeyTrigger_{"LFO KEY TRIG"}, vcoModSnap_{"MOD SNAP"}, envFull_{"ENV FULL"};
+    juce::Slider velToEnv_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments_;

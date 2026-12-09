@@ -90,6 +90,9 @@ inline constexpr const char* fmAmount = "fmAmount";
 inline constexpr const char* filter12 = "filter12";
 inline constexpr const char* lfoInvert = "lfoInvert";
 inline constexpr const char* lfoKeyTrigger = "lfoKeyTrigger";
+inline constexpr const char* vcoModSnap = "vcoModSnap";
+inline constexpr const char* envFull = "envFull";
+inline constexpr const char* velToEnv = "velToEnv";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -103,6 +106,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::chord3,   id::chord4,   id::chordShift2, id::chordShift3,    id::chordShift4,
     id::lfoSync,  id::velToVcf, id::velToVca,    id::atToVcf,        id::atToVca,    id::drive,     id::doubling,
     id::fmPulse,  id::fmSaw,    id::fmSub,       id::fmNoise,        id::fmAmount,   id::filter12,  id::lfoInvert,   id::lfoKeyTrigger,
+    id::vcoModSnap, id::envFull, id::velToEnv,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -183,6 +187,9 @@ class PanelReader {
     std::atomic<float>* filter12_;
     std::atomic<float>* lfoInvert_;
     std::atomic<float>* lfoKeyTrigger_;
+    std::atomic<float>* vcoModSnap_;
+    std::atomic<float>* envFull_;
+    std::atomic<float>* velToEnv_;
 };
 
 } // namespace sh1010plug

@@ -731,3 +731,63 @@ TEST_CASE("the LFO can be turned upside down and restarted by every key", "[voic
     CHECK(triggered.second > 440.0);
     CHECK(pitches(true, true).second < 440.0);
 }
+
+TEST_CASE("the 12 dB mode oscillates at twice the level", "[voice][tal]") {
+    const auto level = [](bool twoPole) {
+        auto synth = plainSynth();
+        synth.panel.sawLevel = 0.0f;
+        synth.panel.resonance = 1.0f;
+        synth.panel.cutoff = 0.6f;
+        synth.panel.filterTwoPole = twoPole;
+        synth.noteOn(60);
+        render(synth, 2.0);
+        return rms(render(synth, 1.0));
+    };
+    CHECK(level(true) / level(false) == Approx(2.0).epsilon(0.1)); // as measured there
+}
+
+TEST_CASE("MOD SNAP, ENV FULL and velocity into the envelope's depth", "[voice][tal]") {
+    // The square LFO at a slider position that gives a crooked depth.
+    const auto depth = [](bool snap) {
+        auto synth = plainSynth();
+        synth.panel.lfoWave = LfoWave::Triangle;
+        synth.panel.lfoRate = 0.5f;
+        synth.panel.vcoMod = 0.6f;
+        synth.panel.vcoModSnap = snap;
+        synth.noteOn(69);
+        return sway(render(synth, 3.0)) / 2.0;
+    };
+    const double free = depth(false), snapped = depth(true);
+    CHECK(std::abs(snapped - std::round(snapped)) < 0.08);
+    CHECK(std::abs(snapped - free) <= 0.55);
+
+    double base = 0.0; // the filter's pitch without any envelope
+    {
+        auto synth = plainSynth();
+        synth.panel.sawLevel = 0.0f;
+        synth.panel.resonance = 1.0f;
+        synth.panel.cutoff = 0.3f;
+        synth.noteOn(60);
+        render(synth, 1.0);
+        base = frequency(render(synth, 1.0));
+    }
+    const auto sweep = [base](bool full, float velToEnv, float velocity) {
+        const auto oscillation = [&](float env) {
+            auto synth = plainSynth();
+            synth.panel.sawLevel = 0.0f;
+            synth.panel.resonance = 1.0f;
+            synth.panel.cutoff = 0.3f;
+            synth.panel.sustain = 1.0f;
+            synth.panel.vcfEnv = env;
+            synth.panel.envFull = full;
+            synth.panel.velToEnv = velToEnv;
+            synth.noteOn(60, velocity);
+            render(synth, 1.0);
+            return frequency(render(synth, 1.0));
+        };
+        return std::log2(oscillation(0.5f) / base);
+    };
+    CHECK(sweep(false, 0.0f, 1.0f) == Approx(0.4 * cal::kVcfEnvOctaves).margin(0.05));
+    CHECK(sweep(true, 0.0f, 1.0f) == Approx(0.4 * cal::kVcfEnvFullOctaves).margin(0.05)); // 5 octaves: 5.1 there
+    CHECK(sweep(false, 0.5f, 0.5f) == Approx(0.4 * cal::kVcfEnvOctaves + 0.25 * cal::kVelocityEnvOctaves).margin(0.05));
+}

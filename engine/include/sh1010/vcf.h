@@ -47,7 +47,10 @@ class Vcf {
             s_[stage] = u + v;
             if (stage == 1) second = u;
         }
-        return kCeiling * saturate((twoPole ? second : u) / kCeiling);
+        // At the cutoff the second stage stands at twice the fourth: its
+        // ceiling is twice as high, so that the oscillation keeps that ratio.
+        if (twoPole) return 2.0f * kCeiling * saturate(second / (2.0f * kCeiling));
+        return kCeiling * saturate(u / kCeiling);
     }
 
     // The level the output cannot pass.

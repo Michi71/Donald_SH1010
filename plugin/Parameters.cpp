@@ -115,6 +115,9 @@ Layout createLayout() {
     button(layout, id::filter12, "12 dB Filter");
     button(layout, id::lfoInvert, "LFO Invert");
     button(layout, id::lfoKeyTrigger, "LFO Key Trigger");
+    button(layout, id::vcoModSnap, "VCO Mod Snap");
+    button(layout, id::envFull, "VCF Env Full Range");
+    slider(layout, id::velToEnv, "Velocity > VCF Env", 0.0f);
     return layout;
 }
 
@@ -161,7 +164,9 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       fm_{state.getRawParameterValue(id::fmPulse), state.getRawParameterValue(id::fmSaw), state.getRawParameterValue(id::fmSub),
           state.getRawParameterValue(id::fmNoise)},
       fmAmount_(state.getRawParameterValue(id::fmAmount)), filter12_(state.getRawParameterValue(id::filter12)),
-      lfoInvert_(state.getRawParameterValue(id::lfoInvert)), lfoKeyTrigger_(state.getRawParameterValue(id::lfoKeyTrigger)) {}
+      lfoInvert_(state.getRawParameterValue(id::lfoInvert)), lfoKeyTrigger_(state.getRawParameterValue(id::lfoKeyTrigger)),
+      vcoModSnap_(state.getRawParameterValue(id::vcoModSnap)), envFull_(state.getRawParameterValue(id::envFull)),
+      velToEnv_(state.getRawParameterValue(id::velToEnv)) {}
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
     using namespace sh1010;
@@ -222,6 +227,9 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.filterTwoPole = filter12_->load() > 0.5f;
     panel.lfoInvert = lfoInvert_->load() > 0.5f;
     panel.lfoKeyTrigger = lfoKeyTrigger_->load() > 0.5f;
+    panel.vcoModSnap = vcoModSnap_->load() > 0.5f;
+    panel.envFull = envFull_->load() > 0.5f;
+    panel.velToEnv = velToEnv_->load();
 }
 
 } // namespace sh1010plug

@@ -99,6 +99,9 @@ struct Panel {
     bool filterTwoPole = false; // 12 dB per octave instead of 24
     bool lfoInvert = false;     // the LFO's waveform upside down
     bool lfoKeyTrigger = false; // every key restarts the LFO
+    bool vcoModSnap = false;    // the depth of the VCO's MOD slider in whole semitones
+    bool envFull = false;       // the ENV slider of the VCF over the filter's whole range
+    float velToEnv = 0.0f;      // how far the key velocity deepens the filter's envelope
 };
 
 // Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
@@ -398,8 +401,9 @@ class Synth {
         levelTarget_[3] = panel.noiseLevel * cal::kNoiseLevel * cal::kMixerGain;
 
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
+        if (panel.vcoModSnap) vcoModSemis_ = std::round(vcoModSemis_);
         vcfModOct_ = static_cast<float>(cal::loaded(cal::taperA(panel.vcfMod), cal::kVcfModLoad)) * cal::kVcfModOctaves;
-        vcfEnvOct_ = static_cast<float>(cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad)) * cal::kVcfEnvOctaves;
+        vcfEnvOct_ = static_cast<float>(cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad)) * (panel.envFull ? cal::kVcfEnvFullOctaves : cal::kVcfEnvOctaves);
         // The lever closes a switch in the instrument: half way counts as pushed.
         const float pushed = panel.leverSwitch ? (modLever_ >= 0.5f ? 1.0f : 0.0f) : modLever_;
         const float lever = pushed * panel.lfoMod;
@@ -578,7 +582,7 @@ class Synth {
             mix -= voice.dc;
 
             // VCF
-            const float octaves = cutoffBase + env * vcfEnvOct_ + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
+            const float octaves = cutoffBase + env * (vcfEnvOct_ + voice.velocity * panel.velToEnv * cal::kVelocityEnvOctaves) + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
                                   + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves
                                   + fmOct * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
                                              + (panel.fmNoise ? hiss : 0.0f));

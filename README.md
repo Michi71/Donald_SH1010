@@ -125,6 +125,10 @@ none of it changes the sound.
 - **LFO INV:** the LFO's waveform upside down.
 - **LFO KEY TRIG:** every key restarts the LFO (not with LFO SYNC, and not
   for the steps of a running sequence).
+- **MOD SNAP:** the depth of the VCO's MOD slider in whole semitones.
+- **ENV FULL:** the ENV slider of the VCF sweeps 12.5 octaves instead of 8.
+- **VEL > ENV:** the key velocity deepens the filter's envelope, by up to
+  9.5 octaves; it adds to the ENV slider and works with it at zero too.
 
 ## Loading files of the SH-01A
 
@@ -177,7 +181,9 @@ service notes, schematic, ROM dump) are not part of the repository.
   suggested 0.68) and the ENV slider of the VCF, which there shows the bend
   of a loaded slider the diagram predicts (3.2 octaves in the middle, 7.8 at
   the top; here 8 at the top). Its filter FM is two octaves each way at the
-  top, by the square of the amount. Where the two models contradict each
+  top, by the square of the amount. Its 12 dB mode oscillates at twice
+  the level, its full-range envelope is 1.6 times the plain one; the reach
+  of velocity into the envelope follows it only roughly. Where the two models contradict each
   other (the key from which KYBD counts, the bender's reach into the VCF,
   the noise level, the overdriven mixer, the sizes of the LFO's waveforms),
   the plugin stays with the Model 82; without an SH-101 this cannot be
