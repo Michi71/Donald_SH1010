@@ -553,3 +553,37 @@ TEST_CASE("every factory patch names parameters of a patch and sounds", "[plugin
         CHECK(peak < 1.0f);     // and stays below full scale
     }
 }
+
+TEST_CASE("a state from before the factory patches gets them in its untouched slots", "[plugin][memory][factory]") {
+    juce::MemoryBlock saved;
+    {
+        DonaldSH1010Processor a;
+        setChoice(a, sh1010plug::id::lfoWave, 4);
+        a.writePatch(3); // one slot of the user's own
+        a.changeProgramName(3, "");
+        a.getStateInformation(saved);
+    }
+    // Make it an old state: no marker, no names, the other slots at the defaults.
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    REQUIRE(xml != nullptr);
+    auto* memory = xml->getChildByName("Memory");
+    REQUIRE(memory != nullptr);
+    DonaldSH1010Processor fresh;
+    juce::MemoryBlock plain;
+    const juce::String initPatch = memory->getStringAttribute("patch0");
+    memory->removeAttribute("factory");
+    for (int slot = 0; slot < 64; ++slot) {
+        memory->removeAttribute("name" + juce::String(slot));
+        if (slot != 3) memory->setAttribute("patch" + juce::String(slot), initPatch);
+    }
+    juce::AudioProcessor::copyXmlToBinary(*xml, plain);
+
+    DonaldSH1010Processor b;
+    b.setStateInformation(plain.getData(), static_cast<int>(plain.getSize()));
+    CHECK(b.getProgramName(9) == "2-2 Square Lead");
+    CHECK(b.getProgramName(3) == "1-4"); // the user's slot is left alone
+    b.selectPatch(3);
+    CHECK(choice(b, sh1010plug::id::lfoWave) == 4);
+    b.selectPatch(1);
+    CHECK(choice(b, sh1010plug::id::vcoRange) == 2); // Round Bass
+}

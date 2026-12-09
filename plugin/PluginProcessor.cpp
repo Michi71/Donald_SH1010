@@ -51,16 +51,30 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     chorus_.prepare(44100.0);
     ensemble_.prepare(44100.0);
     delay_.prepare(44100.0);
-    patches_.fill(panelValues()); // every slot starts as the panel's defaults
-    // ... and the first ones are the factory patches
+    // Every slot starts as the panel's defaults, the first ones as the factory patches.
     const auto& factory = sh1010plug::factoryPresets();
-    for (size_t slot = 0; slot < factory.size() && slot < patches_.size(); ++slot) {
-        patchNames_[slot] = factory[slot].name;
-        for (const auto& [paramId, value] : factory[slot].values)
-            for (size_t i = 0; i < patches_[slot].size(); ++i)
-                if (std::strcmp(sh1010plug::kPatchParameters[i], paramId) == 0) patches_[slot][i] = value;
+    for (size_t slot = 0; slot < patches_.size(); ++slot) {
+        patches_[slot] = factoryPatch(slot);
+        if (slot < factory.size()) patchNames_[slot] = factory[slot].name;
     }
     startTimerHz(50);
+}
+
+DonaldSH1010Processor::PatchValues DonaldSH1010Processor::defaultPatch() const {
+    PatchValues values{};
+    for (size_t i = 0; i < values.size(); ++i)
+        if (const auto* parameter = apvts.getParameter(sh1010plug::kPatchParameters[i])) values[i] = parameter->convertFrom0to1(parameter->getDefaultValue());
+    return values;
+}
+
+DonaldSH1010Processor::PatchValues DonaldSH1010Processor::factoryPatch(size_t slot) const {
+    auto values = defaultPatch();
+    const auto& factory = sh1010plug::factoryPresets();
+    if (slot < factory.size())
+        for (const auto& [paramId, value] : factory[slot].values)
+            for (size_t i = 0; i < values.size(); ++i)
+                if (std::strcmp(sh1010plug::kPatchParameters[i], paramId) == 0) values[i] = value;
+    return values;
 }
 
 DonaldSH1010Processor::PatchValues DonaldSH1010Processor::panelValues() const {
@@ -439,6 +453,7 @@ void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
     state.removeChild(state.getChildWithName(kMemoryTag), nullptr);
     juce::ValueTree memory(kMemoryTag);
     memory.setProperty(kCurrentPatchProperty, currentPatch(), nullptr);
+    memory.setProperty("factory", 1, nullptr); // saved by a version that has factory patches
     memory.setProperty(kCurrentPatternProperty, currentPattern(), nullptr);
     {
         const juce::ScopedLock lock(memoryLock_);
@@ -470,13 +485,26 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     setSequence(sequence);
 
     if (const auto memory = state.getChildWithName(kMemoryTag); memory.isValid()) {
+        const auto defaults = defaultPatch();
+        const auto& factory = sh1010plug::factoryPresets();
+        const bool hasFactory = memory.hasProperty("factory");
         const juce::ScopedLock lock(memoryLock_);
         for (int slot = 0; slot < kMemorySlots; ++slot) {
             const auto values = juce::StringArray::fromTokens(memory.getProperty("patch" + juce::String(slot)).toString(), " ", "");
             auto& patch = patches_[static_cast<size_t>(slot)];
+            patch = defaults; // what an older state does not know stays at its default
             for (size_t i = 0; i < patch.size() && static_cast<int>(i) < values.size(); ++i) patch[i] = values[static_cast<int>(i)].getFloatValue();
             patterns_[static_cast<size_t>(slot)] = decodeSteps(memory.getProperty("pattern" + juce::String(slot)).toString());
             patchNames_[static_cast<size_t>(slot)] = memory.getProperty("name" + juce::String(slot)).toString();
+            // A state from before the factory patches: a slot never written to gets its factory patch.
+            if (!hasFactory && static_cast<size_t>(slot) < factory.size()) {
+                bool untouched = true;
+                for (size_t i = 0; i < patch.size(); ++i) untouched = untouched && std::abs(patch[i] - defaults[i]) < 1.0e-3f;
+                if (untouched) {
+                    patch = factoryPatch(static_cast<size_t>(slot));
+                    patchNames_[static_cast<size_t>(slot)] = factory[static_cast<size_t>(slot)].name;
+                }
+            }
         }
         memoryRevision_.fetch_add(1, std::memory_order_relaxed);
         currentPatch_.store(juce::jlimit(0, kMemorySlots - 1, static_cast<int>(memory.getProperty(kCurrentPatchProperty, 0))));

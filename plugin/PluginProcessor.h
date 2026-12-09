@@ -139,6 +139,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
 
     mutable juce::CriticalSection memoryLock_; // the two memories
     std::array<juce::String, kMemorySlots> patchNames_;
+    PatchValues defaultPatch() const;       // the parameters' defaults
+    PatchValues factoryPatch(size_t slot) const; // the defaults for a slot without a factory patch
     std::atomic<int> memoryRevision_{0};
     std::array<PatchValues, kMemorySlots> patches_{};
     std::array<Sequence, kMemorySlots> patterns_{};
