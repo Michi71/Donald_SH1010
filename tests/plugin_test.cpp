@@ -58,7 +58,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 66);
+    CHECK(ids.size() == 72);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -317,6 +317,28 @@ TEST_CASE("the sequencer keeps the velocity of its steps, also through the state
     CHECK(c.engine().cpu().step(1).note == 64);
     CHECK(c.engine().cpu().step(1).tie);
     CHECK(c.engine().cpu().step(1).velocity == 127);
+
+    // Slide and gate length of a step: eight digits; and the six of the format before.
+    for (const auto& [text, slide, gate] : {std::tuple<const char*, bool, int>{"W003c2800" "04407f50", true, 80}, {"V003c28" "02407f", false, 0}}) {
+        sequence->setAttribute("steps", text);
+        juce::MemoryBlock block;
+        juce::AudioProcessor::copyXmlToBinary(*xml, block);
+        DonaldSH1010Processor d;
+        d.setStateInformation(block.getData(), static_cast<int>(block.getSize()));
+        d.processBlock(buffer, midi);
+        REQUIRE(d.engine().cpu().sequenceLength() == 2);
+        CHECK(d.engine().cpu().step(0).velocity == 40);
+        CHECK(d.engine().cpu().step(1).note == 64);
+        CHECK(d.engine().cpu().step(1).slide == slide);
+        CHECK(d.engine().cpu().step(1).gate == gate);
+        juce::MemoryBlock again;
+        d.getStateInformation(again);
+        DonaldSH1010Processor e;
+        e.setStateInformation(again.getData(), static_cast<int>(again.getSize()));
+        e.processBlock(buffer, midi);
+        CHECK(e.engine().cpu().step(1).slide == slide);
+        CHECK(e.engine().cpu().step(1).gate == gate);
+    }
 }
 
 TEST_CASE("aftertouch reaches the engine", "[plugin][model82]") {

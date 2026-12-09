@@ -791,3 +791,74 @@ TEST_CASE("MOD SNAP, ENV FULL and velocity into the envelope's depth", "[voice][
     CHECK(sweep(true, 0.0f, 1.0f) == Approx(0.4 * cal::kVcfEnvFullOctaves).margin(0.05)); // 5 octaves: 5.1 there
     CHECK(sweep(false, 0.5f, 0.5f) == Approx(0.4 * cal::kVcfEnvOctaves + 0.25 * cal::kVelocityEnvOctaves).margin(0.05));
 }
+
+// ---- Beyond the SH-101: voices, shuffle, gate length -----------------------------
+
+TEST_CASE("poly mode and unison take up to eight voices", "[voice][modern]") {
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Poly;
+    synth.panel.polyVoices = 6;
+    render(synth, 0.01);
+    for (const int key : {48, 52, 55, 60, 64, 67, 72}) synth.noteOn(key);
+    render(synth, 0.1);
+    CHECK(synth.soundingVoices() == 6);
+
+    const auto stack = [](int voices, float detune) {
+        auto unison = plainSynth();
+        unison.panel.assign = Assign::Unison;
+        unison.panel.unisonVoices = voices;
+        unison.panel.unisonDetune = detune;
+        render(unison, 0.01);
+        unison.noteOn(57);
+        render(unison, 0.5);
+        const int sounding = unison.soundingVoices();
+        return std::pair<int, float>{sounding, rms(render(unison, 2.0))};
+    };
+    const auto four = stack(4, 0.5f), eight = stack(8, 0.5f), two = stack(2, 1.0f);
+    CHECK(four.first == 4);
+    CHECK(eight.first == 8);
+    CHECK(two.first == 2);
+    CHECK(eight.second == Approx(four.second).epsilon(0.25)); // about as loud
+    CHECK(two.second == Approx(four.second).epsilon(0.25));
+}
+
+TEST_CASE("shuffle delays every second step, and the gate length sets how long a step sounds", "[voice][modern]") {
+    const auto run = [](float shuffle, float gateLength) {
+        auto synth = plainSynth();
+        const Cpu::Step steps[] = {{60, false, false, 127, false, 0}, {60, false, false, 127, false, 0}};
+        synth.cpu().setSequence(steps, 2);
+        synth.panel.shuffle = shuffle;
+        synth.panel.gateLength = gateLength;
+        synth.setExternalClock(true, 10.0); // a step is 100 ms
+        synth.panel.seq = Cpu::Seq::Play;
+        std::vector<double> starts, lengths;
+        bool gate = false;
+        double since = 0.0;
+        for (int ms = 0; ms < 1000; ++ms) {
+            render(synth, 0.001);
+            const bool now = synth.cpu().gate();
+            if (now && !gate) {
+                starts.push_back(ms);
+                since = ms;
+            }
+            if (!now && gate) lengths.push_back(ms - since);
+            gate = now;
+        }
+        return std::pair<std::vector<double>, std::vector<double>>{starts, lengths};
+    };
+    const auto straight = run(0.0f, 0.5f);
+    REQUIRE(straight.first.size() >= 6);
+    CHECK(straight.first[3] - straight.first[2] == Approx(100.0).margin(2.0));
+    CHECK(straight.first[4] - straight.first[3] == Approx(100.0).margin(2.0));
+    CHECK(straight.second[2] == Approx(50.0).margin(2.0));
+
+    const auto swung = run(0.5f, 0.5f); // a quarter of a step late
+    REQUIRE(swung.first.size() >= 6);
+    const double a = swung.first[3] - swung.first[2], b = swung.first[4] - swung.first[3];
+    CHECK(a + b == Approx(200.0).margin(3.0));
+    CHECK(std::abs(a - b) == Approx(50.0).margin(4.0));
+
+    const auto shortSteps = run(0.0f, 0.2f);
+    REQUIRE(shortSteps.second.size() >= 4);
+    CHECK(shortSteps.second[2] == Approx(20.0).margin(2.0));
+}

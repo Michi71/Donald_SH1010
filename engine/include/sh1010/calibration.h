@@ -173,11 +173,13 @@ inline constexpr float kFilterHiss = 1.0e-4f;
 
 // Top of the RATE slider with the LFO in its "advanced" mode.
 inline constexpr float kLfoAdvancedMaxHz = 1000.0f;
-// Voices of the unison, poly and chord modes.
-inline constexpr int kVoices = 4;
-// Unison: detune of the four voices in cents, and the level that keeps the
-// stack about as loud as one voice.
-inline constexpr float kUnisonCents[kVoices] = {-11.0f, -4.0f, 4.0f, 11.0f};
+// Voices of the unison, poly and chord modes: four in the SH-01A, here up
+// to eight for unison and poly.
+inline constexpr int kVoices = 8;
+// Unison: detune of four voices in cents with the DETUNE slider in the
+// middle (the top is twice that), and the level that keeps a stack of four
+// about as loud as one voice. Other numbers of voices are spread evenly.
+inline constexpr float kUnisonCents[4] = {-11.0f, -4.0f, 4.0f, 11.0f};
 inline constexpr float kUnisonGain = 0.5f;
 // Range of the master tune, in Hz for A4.
 inline constexpr float kMasterTuneMinHz = 430.0f;

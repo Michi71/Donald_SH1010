@@ -93,6 +93,13 @@ inline constexpr const char* lfoKeyTrigger = "lfoKeyTrigger";
 inline constexpr const char* vcoModSnap = "vcoModSnap";
 inline constexpr const char* envFull = "envFull";
 inline constexpr const char* velToEnv = "velToEnv";
+// Beyond the SH-101: voices, arpeggio and sequencer
+inline constexpr const char* polyVoices = "polyVoices";
+inline constexpr const char* unisonVoices = "unisonVoices";
+inline constexpr const char* unisonDetune = "unisonDetune";
+inline constexpr const char* arpOctaves = "arpOctaves";
+inline constexpr const char* shuffle = "shuffle";
+inline constexpr const char* gateLength = "gateLength";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -107,6 +114,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::lfoSync,  id::velToVcf, id::velToVca,    id::atToVcf,        id::atToVca,    id::drive,     id::doubling,
     id::fmPulse,  id::fmSaw,    id::fmSub,       id::fmNoise,        id::fmAmount,   id::filter12,  id::lfoInvert,   id::lfoKeyTrigger,
     id::vcoModSnap, id::envFull, id::velToEnv,
+    id::polyVoices, id::unisonVoices, id::unisonDetune, id::arpOctaves, id::shuffle, id::gateLength,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -190,6 +198,12 @@ class PanelReader {
     std::atomic<float>* vcoModSnap_;
     std::atomic<float>* envFull_;
     std::atomic<float>* velToEnv_;
+    std::atomic<float>* polyVoices_;
+    std::atomic<float>* unisonVoices_;
+    std::atomic<float>* unisonDetune_;
+    std::atomic<float>* arpOctaves_;
+    std::atomic<float>* shuffle_;
+    std::atomic<float>* gateLength_;
 };
 
 } // namespace sh1010plug

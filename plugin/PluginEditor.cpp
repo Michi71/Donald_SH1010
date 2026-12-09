@@ -18,7 +18,7 @@ constexpr int kFader = 46;
 constexpr int kUpperBody = 214;
 constexpr int kLowerBody = 150;
 constexpr int kKeyboardHeight = 112;
-constexpr int kStripHeight = 98;
+constexpr int kStripHeight = 128;
 constexpr int kUpperY = kTitleHeight + kStripHeight;
 constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
 constexpr int kKeyboardY = kLowerY + kHeader + kLowerBody + 12;
@@ -329,6 +329,29 @@ void DonaldSH1010Editor::buildStrip() {
     envFull_.setTooltip("The ENV slider of the VCF sweeps 12.5 octaves instead of 8");
     toggle(envFull_, id::envFull, 88);
     bar("VEL > ENV", 64, velToEnv_, id::velToEnv, "How far the key velocity deepens the filter's envelope");
+    jassert(x <= kWidth);
+
+    // ---- The fourth row: voices, arpeggio and sequencer beyond the SH-101
+    x = kMargin;
+    y += height + 4;
+    label("POLY VOICES", 82);
+    polyVoices_.setTooltip("How many keys sound at once in poly mode");
+    combo(polyVoices_, id::polyVoices, {"1", "2", "3", "4", "5", "6", "7", "8"}, 56);
+    x += 6;
+    label("UNISON", 54);
+    unisonVoices_.setTooltip("How many voices the unison stacks");
+    combo(unisonVoices_, id::unisonVoices, {"2", "3", "4", "5", "6", "7", "8"}, 56);
+    bar("DETUNE", 52, unisonDetune_, id::unisonDetune, "How far the unison's voices are spread: 11 cents each way in the middle, 22 at the top");
+    x += 6;
+    label("ARP", 30);
+    arpMode_.setTooltip("The arpeggio's order; RANDOM and AS PLAYED go beyond the three buttons");
+    combo(arpMode_, id::arpMode, {"OFF", "UP", "U&D", "DOWN", "RANDOM", "AS PLAYED"}, 104);
+    label("OCT", 30);
+    arpOctaves_.setTooltip("The arpeggio walks over this many octaves");
+    combo(arpOctaves_, id::arpOctaves, {"1", "2", "3", "4"}, 56);
+    x += 6;
+    bar("SHUFFLE", 58, shuffle_, id::shuffle, "Every second step of arpeggio and sequencer comes late, by up to half a step");
+    bar("GATE", 38, gateLength_, id::gateLength, "How long a sequencer step sounds: half the step at 5 as in the SH-101, into the next at the top");
     jassert(x <= kWidth);
 }
 

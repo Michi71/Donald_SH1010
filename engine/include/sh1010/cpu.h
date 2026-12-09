@@ -26,7 +26,8 @@ namespace sh1010 {
 
 class Cpu {
   public:
-    enum class Arp : uint8_t { Off, Up, UpDown, Down };
+    // Random and Played (the order the keys were pressed in) are not in the SH-101.
+    enum class Arp : uint8_t { Off, Up, UpDown, Down, Random, Played };
     enum class Seq : uint8_t { Off, Load, Play };
     // The GATE/TRIG switch of the envelope. It also sets the key priority:
     // last note in GATE+TRIG, lowest note in GATE and LFO.
@@ -38,6 +39,8 @@ class Cpu {
         bool rest = false;
         bool tie = false; // loaded with LEGATO held: joined to the step before
         uint8_t velocity = 127; // not in the SH-101: how hard the key was struck
+        bool slide = false;     // not in the SH-101: glides from the step before, without a new trigger
+        uint8_t gate = 0;       // not in the SH-101: its length in percent of the step; 0 takes the panel's
     };
 
     static constexpr int kMaxSteps = cal::kSequencerSteps;
@@ -99,6 +102,16 @@ class Cpu {
     }
 
     // The HOLD button or the pedal. While loading, the same button is LEGATO.
+    // Not in the SH-101: the arpeggio over several octaves, and how long a
+    // sequencer step sounds (as a part of the step; the SH-101 has one half).
+    void setArpOctaves(int octaves) { arpOctaves_ = octaves < 1 ? 1 : (octaves > 4 ? 4 : octaves); }
+    void setGateLength(float fraction) { gateLength_ = fraction; }
+    float gateLength() const {
+        if (seq_ == Seq::Play && length_ > 0 && playPos_ >= 0)
+            if (const int own = steps_[static_cast<size_t>(playPos_)].gate; own > 0) return static_cast<float>(own) * 0.01f;
+        return gateLength_;
+    }
+
     void setHold(bool on) {
         if (on == hold_) return;
         hold_ = on;
@@ -175,13 +188,14 @@ class Cpu {
                 gate_ = false;
                 return;
             }
-            const bool legato = gate_ && step.tie;
-            glide_ = portamento_ == Portamento::On || (portamento_ == Portamento::Auto && legato);
+            const bool slid = gate_ && step.slide;
+            const bool legato = gate_ && (step.tie || step.slide);
+            glide_ = slid || portamento_ == Portamento::On || (portamento_ == Portamento::Auto && legato);
             sequencerNote_ = step.note;
             sequencerVelocity_ = step.velocity;
             fromSequencer_ = true;
             gate_ = true;
-            ++trigger_;
+            if (!slid) ++trigger_;
             return;
         }
         if (arpRunning_) {
@@ -201,14 +215,14 @@ class Cpu {
         // next step is tied to it.
         if (seq_ != Seq::Play || length_ == 0 || !gate_) return;
         const Step& next = steps_[static_cast<size_t>((playPos_ + 1) % length_)];
-        if (next.rest || !next.tie) gate_ = false;
+        if (next.rest || !(next.tie || next.slide)) gate_ = false;
     }
 
     // ---- What the voice gets ----------------------------------------------
 
     // The keyboard CV as a MIDI note number: key plus the transpose switch.
     // The VCF's key follow uses this alone.
-    int note() const { return fromSequencer_ ? sequencerNote_ : currentKey_ + 12 * transpose_; }
+    int note() const { return fromSequencer_ ? sequencerNote_ : clampNote(currentKey_ + 12 * transpose_ + (arpRunning_ ? 12 * arpOctave_ : 0)); }
     // The velocity of the last key, or of the step that is playing (1..127).
     int velocity() const { return fromSequencer_ ? sequencerVelocity_ : keyVelocity_; }
     // KEY TRANSPOSE, in semitones. The processor adds it to the range data,
@@ -292,26 +306,58 @@ class Cpu {
     // The arpeggio walks the key buffer in the order of the key numbers, not
     // in the order the keys were pressed. Up & down turns round without
     // repeating the outer notes.
+    // With more than one octave the walk is repeated an octave further on
+    // before it starts anew or turns.
     int nextArpKey() {
         if (active_.none()) return -1;
+        const int top = arpOctaves_ - 1;
+        if (arpOctave_ > top) arpOctave_ = top;
         int key = -1;
         switch (arp_) {
         case Arp::Up:
             key = nextAbove(arpKey_);
-            if (key < 0) key = nextAbove(-1);
+            if (key < 0) {
+                key = nextAbove(-1);
+                arpOctave_ = arpOctave_ >= top ? 0 : arpOctave_ + 1;
+            }
             break;
         case Arp::Down:
             key = nextBelow(arpKey_);
-            if (key < 0) key = nextBelow(128);
+            if (key < 0) {
+                key = nextBelow(128);
+                arpOctave_ = arpOctave_ <= 0 ? top : arpOctave_ - 1;
+            }
             break;
         case Arp::UpDown:
             key = arpUp_ ? nextAbove(arpKey_) : nextBelow(arpKey_);
-            if (key < 0) {
+            if (key < 0 && arpUp_ && arpOctave_ < top) { // on into the next octave
+                ++arpOctave_;
+                key = nextAbove(-1);
+            } else if (key < 0 && !arpUp_ && arpOctave_ > 0) {
+                --arpOctave_;
+                key = nextBelow(128);
+            } else if (key < 0) {
                 arpUp_ = !arpUp_;
                 key = arpUp_ ? nextAbove(arpKey_) : nextBelow(arpKey_);
             }
             if (key < 0) key = arpKey_;
             break;
+        case Arp::Random: {
+            arpSeed_ = arpSeed_ * 1664525u + 1013904223u;
+            int pick = static_cast<int>((arpSeed_ >> 16) % static_cast<uint32_t>(active_.count()));
+            for (key = nextAbove(-1); pick > 0; --pick) key = nextAbove(key);
+            arpOctave_ = static_cast<int>((arpSeed_ >> 8) % static_cast<uint32_t>(arpOctaves_));
+            break;
+        }
+        case Arp::Played: {
+            if (orderCount_ == 0) return -1;
+            if (++arpIndex_ >= orderCount_) {
+                arpIndex_ = 0;
+                if (arpKey_ >= 0) arpOctave_ = arpOctave_ >= top ? 0 : arpOctave_ + 1;
+            }
+            key = order_[static_cast<size_t>(arpIndex_)];
+            break;
+        }
         case Arp::Off:
             break;
         }
@@ -326,6 +372,8 @@ class Cpu {
                 arpRunning_ = true;
                 arpUp_ = true;
                 arpKey_ = arp_ == Arp::Down ? 128 : -1;
+                arpIndex_ = -1;
+                arpOctave_ = arp_ == Arp::Down ? arpOctaves_ - 1 : 0; // downwards from the top octave
             }
             gate_ = true;
             return;
@@ -419,6 +467,9 @@ class Cpu {
     bool arpRunning_ = false;
     bool arpUp_ = true;
     int arpKey_ = -1;
+    int arpOctaves_ = 1, arpOctave_ = 0, arpIndex_ = -1;
+    uint32_t arpSeed_ = 0x2545F491u;
+    float gateLength_ = 0.5f;
 
     std::array<Step, kMaxSteps> steps_{};
     int length_ = 0;

@@ -300,3 +300,55 @@ TEST_CASE("the sequencer keeps how hard each key was struck", "[cpu][model82]") 
     cpu.keyDown(67, 90); // a key of the keyboard has its own
     CHECK(cpu.velocity() == 90);
 }
+
+// ---- Beyond the SH-101 ------------------------------------------------------
+
+TEST_CASE("the arpeggio walks several octaves, at random, or in the order played", "[cpu][modern]") {
+    Cpu cpu;
+    cpu.setArp(Cpu::Arp::Up);
+    cpu.setArpOctaves(2);
+    for (const int key : {64, 60, 67}) cpu.keyDown(key);
+    CHECK(clockNotes(cpu, 8) == std::vector<int>{60, 64, 67, 72, 76, 79, 60, 64});
+    cpu.allKeysUp();
+
+    cpu.setArp(Cpu::Arp::UpDown);
+    for (const int key : {60, 64}) cpu.keyDown(key);
+    CHECK(clockNotes(cpu, 7) == std::vector<int>{60, 64, 72, 76, 72, 64, 60});
+    cpu.allKeysUp();
+
+    cpu.setArpOctaves(1);
+    cpu.setArp(Cpu::Arp::Played);
+    for (const int key : {64, 60, 67}) cpu.keyDown(key);
+    CHECK(clockNotes(cpu, 5) == std::vector<int>{64, 60, 67, 64, 60});
+    cpu.allKeysUp();
+
+    cpu.setArp(Cpu::Arp::Random);
+    for (const int key : {60, 64, 67}) cpu.keyDown(key);
+    const auto notes = clockNotes(cpu, 40);
+    for (const int key : {60, 64, 67}) CHECK(std::count(notes.begin(), notes.end(), key) > 3);
+    CHECK(std::count_if(notes.begin(), notes.end(), [](int n) { return n != 60 && n != 64 && n != 67; }) == 0);
+}
+
+TEST_CASE("a step can slide from the one before, and have a length of its own", "[cpu][modern]") {
+    Cpu cpu;
+    const Cpu::Step steps[] = {{60, false, false, 127, false, 0}, {67, false, false, 127, true, 0}, {64, false, false, 127, false, 80}};
+    cpu.setSequence(steps, 3);
+    cpu.setGateLength(0.5f);
+    cpu.setSeq(Cpu::Seq::Play);
+    cpu.clockRise();
+    REQUIRE(cpu.note() == 60);
+    const uint32_t first = cpu.triggerCount();
+    CHECK(cpu.gateLength() == 0.5f);
+    cpu.clockFall();
+    CHECK(cpu.gate()); // held for the slide
+    cpu.clockRise();
+    CHECK(cpu.note() == 67);
+    CHECK(cpu.glide());                      // with the portamento switched off
+    CHECK(cpu.triggerCount() == first);      // and no new trigger
+    cpu.clockFall();
+    CHECK_FALSE(cpu.gate());
+    cpu.clockRise();
+    CHECK(cpu.triggerCount() == first + 1);
+    CHECK_FALSE(cpu.glide());
+    CHECK(std::abs(cpu.gateLength() - 0.8f) < 1.0e-4f);
+}

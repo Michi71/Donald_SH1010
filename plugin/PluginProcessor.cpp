@@ -267,26 +267,28 @@ juce::AudioProcessorEditor* DonaldSH1010Processor::createEditor() { return new D
 // velocity. Without the "V" (before the steps had a velocity): four digits.
 juce::String DonaldSH1010Processor::encodeSteps(const Sequence& sequence) {
     if (sequence.length == 0) return {};
-    juce::String steps{"V"};
+    juce::String steps{"W"}; // flags, note, velocity, gate length
     const auto hex = [](int value) { return juce::String::toHexString(value).paddedLeft('0', 2); };
     for (int i = 0; i < sequence.length; ++i) {
         const auto& step = sequence.steps[static_cast<size_t>(i)];
-        steps << hex((step.rest ? 1 : 0) | (step.tie ? 2 : 0)) << hex(step.note) << hex(step.velocity);
+        steps << hex((step.rest ? 1 : 0) | (step.tie ? 2 : 0) | (step.slide ? 4 : 0)) << hex(step.note) << hex(step.velocity) << hex(step.gate);
     }
     return steps;
 }
 
 DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::String& text) {
     Sequence sequence;
-    const bool withVelocity = text.startsWithChar('V');
+    const bool withGate = text.startsWithChar('W'); // older: 'V' without the gate length, or neither
+    const bool withVelocity = withGate || text.startsWithChar('V');
     const juce::String steps = withVelocity ? text.substring(1) : text;
-    const int digits = withVelocity ? 6 : 4;
+    const int digits = withGate ? 8 : (withVelocity ? 6 : 4);
     sequence.length = juce::jmin(steps.length() / digits, sh1010::Cpu::kMaxSteps);
     for (int i = 0; i < sequence.length; ++i) {
         const auto field = [&](int n) { return steps.substring(digits * i + 2 * n, digits * i + 2 * n + 2).getHexValue32(); };
         const int flags = field(0);
         sequence.steps[static_cast<size_t>(i)] = {static_cast<uint8_t>(juce::jlimit(0, 127, field(1))), (flags & 1) != 0, (flags & 2) != 0,
-                                                  static_cast<uint8_t>(withVelocity ? juce::jlimit(1, 127, field(2)) : 127)};
+                                                  static_cast<uint8_t>(withVelocity ? juce::jlimit(1, 127, field(2)) : 127), (flags & 4) != 0,
+                                                  static_cast<uint8_t>(withGate ? juce::jlimit(0, 100, field(3)) : 0)};
     }
     return sequence;
 }

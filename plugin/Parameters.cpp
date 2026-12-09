@@ -71,7 +71,7 @@ Layout createLayout() {
 
     button(layout, id::hold, "Hold");
     button(layout, id::keyTranspose, "Key Transpose");
-    choice(layout, id::arpMode, "Arpeggio", {"Off", "Up", "U&D", "Down"}, 0);
+    choice(layout, id::arpMode, "Arpeggio", {"Off", "Up", "U&D", "Down", "Random", "As Played"}, 0);
     choice(layout, id::seqMode, "Sequencer", {"Off", "Load", "Play"}, 0);
 
     choice(layout, id::clockSource, "Clock Source", {"LFO", "Host"}, 0);
@@ -118,6 +118,14 @@ Layout createLayout() {
     button(layout, id::vcoModSnap, "VCO Mod Snap");
     button(layout, id::envFull, "VCF Env Full Range");
     slider(layout, id::velToEnv, "Velocity > VCF Env", 0.0f);
+
+    // Beyond the SH-101: voices, arpeggio and sequencer.
+    choice(layout, id::polyVoices, "Poly Voices", {"1", "2", "3", "4", "5", "6", "7", "8"}, 3);
+    choice(layout, id::unisonVoices, "Unison Voices", {"2", "3", "4", "5", "6", "7", "8"}, 2);
+    slider(layout, id::unisonDetune, "Unison Detune", 0.5f);
+    choice(layout, id::arpOctaves, "Arpeggio Octaves", {"1", "2", "3", "4"}, 0);
+    slider(layout, id::shuffle, "Shuffle", 0.0f);
+    slider(layout, id::gateLength, "Gate Length", 0.5f);
     return layout;
 }
 
@@ -166,7 +174,10 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       fmAmount_(state.getRawParameterValue(id::fmAmount)), filter12_(state.getRawParameterValue(id::filter12)),
       lfoInvert_(state.getRawParameterValue(id::lfoInvert)), lfoKeyTrigger_(state.getRawParameterValue(id::lfoKeyTrigger)),
       vcoModSnap_(state.getRawParameterValue(id::vcoModSnap)), envFull_(state.getRawParameterValue(id::envFull)),
-      velToEnv_(state.getRawParameterValue(id::velToEnv)) {}
+      velToEnv_(state.getRawParameterValue(id::velToEnv)), polyVoices_(state.getRawParameterValue(id::polyVoices)),
+      unisonVoices_(state.getRawParameterValue(id::unisonVoices)), unisonDetune_(state.getRawParameterValue(id::unisonDetune)),
+      arpOctaves_(state.getRawParameterValue(id::arpOctaves)), shuffle_(state.getRawParameterValue(id::shuffle)),
+      gateLength_(state.getRawParameterValue(id::gateLength)) {}
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
     using namespace sh1010;
@@ -230,6 +241,12 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.vcoModSnap = vcoModSnap_->load() > 0.5f;
     panel.envFull = envFull_->load() > 0.5f;
     panel.velToEnv = velToEnv_->load();
+    panel.polyVoices = index(polyVoices_) + 1;
+    panel.unisonVoices = index(unisonVoices_) + 2;
+    panel.unisonDetune = unisonDetune_->load();
+    panel.arpOctaves = index(arpOctaves_) + 1;
+    panel.shuffle = shuffle_->load();
+    panel.gateLength = std::max(0.05f, gateLength_->load()); // at the top the steps run into each other
 }
 
 } // namespace sh1010plug

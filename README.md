@@ -130,6 +130,26 @@ none of it changes the sound.
 - **VEL > ENV:** the key velocity deepens the filter's envelope, by up to
   9.5 octaves; it adds to the ENV slider and works with it at zero too.
 
+The fourth row goes beyond all three: the plugin is meant as a continuation
+of the SH-101, not only as its copy. At their defaults these, too, leave
+everything as it was.
+
+- **POLY VOICES:** one to eight keys at once in poly mode (four as in the
+  SH-01A by default).
+- **UNISON / DETUNE:** two to eight voices in the unison stack, and how far
+  they are spread: 11 cents each way in the middle, 22 at the top.
+- **ARP / OCT:** the arpeggio's order, with **RANDOM** and **AS PLAYED**
+  beside the three buttons of the panel, over one to four octaves.
+- **SHUFFLE:** every second step of arpeggio and sequencer comes late, by
+  up to half a step.
+- **GATE:** how long a sequencer step sounds: half the step at 5 as in
+  the SH-101, running into the next at the top.
+
+A sequencer step can also slide from the step before (a glide without a new
+trigger, whatever the portamento switch says) and carry a gate length of
+its own. The engine and the saved state hold both; the panel has no way to
+enter them yet.
+
 ## Loading files of the SH-01A
 
 **LOAD FILE** in the title bar reads a patch or a pattern file of the SH-01A

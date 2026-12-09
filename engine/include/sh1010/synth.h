@@ -100,6 +100,13 @@ struct Panel {
     bool lfoInvert = false;     // the LFO's waveform upside down
     bool lfoKeyTrigger = false; // every key restarts the LFO
     bool vcoModSnap = false;    // the depth of the VCO's MOD slider in whole semitones
+    // Beyond the SH-101: more voices, and a sequencer and arpeggio with swing.
+    int polyVoices = 4;         // 1..8 keys at once in poly mode
+    int unisonVoices = 4;       // 2..8 voices in the unison stack ...
+    float unisonDetune = 0.5f;  // ... and how far they are spread: 11 cents each way in the middle
+    int arpOctaves = 1;         // the arpeggio's walk over 1..4 octaves
+    float shuffle = 0.0f;       // every second step late, by up to half a step
+    float gateLength = 0.5f;    // how long a sequencer step sounds, as a part of the step
     bool envFull = false;       // the ENV slider of the VCF over the filter's whole range
     float velToEnv = 0.0f;      // how far the key velocity deepens the filter's envelope
 };
@@ -327,14 +334,15 @@ class Synth {
     void polyOn(int note, float velocity) {
         const int pitch = std::clamp(note + 12 * panel.transpose, 0, 127);
         Voice* pick = nullptr;
-        for (auto& voice : voices_)
-            if (voice.key == note && voice.gate) pick = &voice; // the same key again
+        const auto count = static_cast<size_t>(polyVoices_);
+        for (size_t i = 0; i < count; ++i)
+            if (voices_[i].key == note && voices_[i].gate) pick = &voices_[i]; // the same key again
         if (pick == nullptr)
-            for (auto& voice : voices_)
-                if (!voice.gate && (pick == nullptr || voice.age < pick->age)) pick = &voice; // the one silent longest
+            for (size_t i = 0; i < count; ++i)
+                if (!voices_[i].gate && (pick == nullptr || voices_[i].age < pick->age)) pick = &voices_[i]; // the one silent longest
         if (pick == nullptr)
-            for (auto& voice : voices_)
-                if (pick == nullptr || voice.age < pick->age) pick = &voice; // or the oldest note
+            for (size_t i = 0; i < count; ++i)
+                if (pick == nullptr || voices_[i].age < pick->age) pick = &voices_[i]; // or the oldest note
         pick->retrigger = pick->gate;
         pick->key = note;
         pick->target = pitch;
@@ -356,10 +364,14 @@ class Synth {
 
     // What the processor reads from the panel.
     void applyButtons() {
-        if (panel.assign != assign_) { // nothing hangs over from the other mode
+        const int polyVoices = std::clamp(panel.polyVoices, 1, cal::kVoices);
+        if (panel.assign != assign_ || polyVoices != polyVoices_) { // nothing hangs over from the other mode
             allNotesOff();
             assign_ = panel.assign;
+            polyVoices_ = polyVoices;
         }
+        cpu_.setArpOctaves(panel.arpOctaves);
+        cpu_.setGateLength(panel.gateLength);
         cpu_.setGateTrig(panel.gateTrig);
         cpu_.setPortamento(panel.portamentoMode);
         cpu_.setTranspose(panel.transpose);
@@ -394,7 +406,7 @@ class Synth {
         resonanceTarget_ = std::pow(panel.resonance, cal::kResonanceCurve) * cal::kResonanceMax;
         widthTarget_ = panel.pulseWidth;
         volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain;
-        voiceGain_ = assign_ == Assign::Unison ? cal::kUnisonGain : 1.0f;
+        voiceGain_ = assign_ == Assign::Unison ? cal::kUnisonGain * 2.0f / std::sqrt(static_cast<float>(std::clamp(panel.unisonVoices, 2, cal::kVoices))) : 1.0f;
         levelTarget_[0] = panel.pulseLevel * cal::kPulseLevel * cal::kMixerGain;
         levelTarget_[1] = panel.sawLevel * cal::kSawLevel * cal::kMixerGain;
         levelTarget_[2] = panel.subLevel * cal::kSubLevel * cal::kMixerGain;
@@ -449,9 +461,12 @@ class Synth {
             bool on = i == 0;
             float detune = 0.0f;
             if (assign_ == Assign::Unison) {
-                on = true;
-                detune = cal::kUnisonCents[i] * 0.01f;
-            } else if (assign_ == Assign::Chord && i > 0) {
+                const int count = std::clamp(panel.unisonVoices, 2, cal::kVoices);
+                on = static_cast<int>(i) < count;
+                const float place = count == 4 ? cal::kUnisonCents[i & 3] / cal::kUnisonCents[3]
+                                               : 2.0f * static_cast<float>(i) / static_cast<float>(count - 1) - 1.0f;
+                detune = on ? place * panel.unisonDetune * 2.0f * cal::kUnisonCents[3] * 0.01f : 0.0f;
+            } else if (assign_ == Assign::Chord && i > 0 && i < 4) {
                 on = panel.chordOn[i - 1];
                 detune = static_cast<float>(panel.chordShift[i - 1]);
             }
@@ -487,6 +502,7 @@ class Synth {
             lfoPhase_ = 0.0;
             rise = true;
             fall = false;
+            clockOdd_ = true; // the step that begins now is an even one
         }
         if (extClock_) {
             const double extBefore = extPhase_;
@@ -500,6 +516,27 @@ class Synth {
             } else if (extBefore < 0.5 && extPhase_ >= 0.5) {
                 fall = true;
             }
+        }
+        // Not in the SH-101: every second step may come late (shuffle), and a
+        // step ends where its length says, not at the clock's own fall.
+        const float gateLength = cpu_.gateLength();
+        if (panel.shuffle > 0.0f || gateLength != 0.5f || riseLate_) {
+            const double clockPhase = extClock_ ? extPhase_ : lfoPhase_;
+            if (rise) {
+                clockOdd_ = !clockOdd_;
+                if (clockOdd_ && panel.shuffle > 0.0f) {
+                    riseLate_ = true;
+                    rise = false;
+                }
+            }
+            const double late = clockOdd_ ? 0.5 * static_cast<double>(panel.shuffle) : 0.0;
+            if (riseLate_ && clockPhase >= late) {
+                riseLate_ = false;
+                rise = true;
+            }
+            fall = clockHigh_ && !rise && !riseLate_ && clockPhase >= late + (1.0 - late) * static_cast<double>(gateLength);
+        } else if (rise) {
+            clockOdd_ = !clockOdd_;
         }
         if (rise) {
             clockHigh_ = true;
@@ -631,7 +668,8 @@ class Synth {
     bool extClock_ = false;
     double extHz_ = 8.0, extPhase_ = 0.0, extInc_ = 0.0;
     bool pendingRise_ = false, pendingFall_ = false;
-    bool clockHigh_ = false;
+    bool clockHigh_ = false, clockOdd_ = true, riseLate_ = false;
+    int polyVoices_ = 4;
 
     bool lfoSync_ = false, lfoJump_ = false, lfoRestart_ = false;
     double lfoSyncHz_ = 2.0;
