@@ -587,3 +587,26 @@ TEST_CASE("a state from before the factory patches gets them in its untouched sl
     b.selectPatch(1);
     CHECK(choice(b, sh1010plug::id::vcoRange) == 2); // Round Bass
 }
+
+TEST_CASE("the editor's wheels reach the synth", "[plugin][modern]") {
+    const auto play = [](float bend, float mod) {
+        DonaldSH1010Processor p;
+        p.prepareToPlay(48000.0, 512);
+        p.wheelBend.store(bend);
+        p.wheelMod.store(mod);
+        juce::AudioBuffer<float> buffer(2, 512);
+        std::vector<float> out;
+        for (int block = 0; block < 40; ++block) {
+            juce::MidiBuffer midi;
+            if (block == 0) midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 0);
+            buffer.clear();
+            p.processBlock(buffer, midi);
+            out.insert(out.end(), buffer.getReadPointer(0), buffer.getReadPointer(0) + 512);
+        }
+        return out;
+    };
+    const auto plain = play(0.0f, 0.0f);
+    CHECK(play(0.0f, 0.0f) == plain);
+    CHECK(play(1.0f, 0.0f) != plain); // the pitch is bent
+    CHECK(play(0.0f, 1.0f) != plain); // the LFO comes in
+}

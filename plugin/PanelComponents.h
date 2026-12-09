@@ -6,8 +6,10 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <atomic>
 #include <functional>
 
 namespace sh1010plug {
@@ -28,6 +30,45 @@ inline const juce::Colour accent{0xffd8402f};
 
 juce::Font panelFont(float height, bool bold = false);
 
+// A section of the panel: its surface and the strip its title stands on.
+void drawSection(juce::Graphics& g, juce::Rectangle<int> bounds, int headerHeight, const juce::String& title);
+
+// A slot in the panel, for a fader or a slide switch to run in.
+void drawSlot(juce::Graphics& g, juce::Rectangle<float> slot, float cornerSize);
+
+// The keyboard, its keys drawn with their pictures.
+class PanelKeyboard final : public juce::MidiKeyboardComponent {
+  public:
+    using juce::MidiKeyboardComponent::MidiKeyboardComponent;
+
+  protected:
+    void drawWhiteNote(int midiNoteNumber, juce::Graphics&, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour lineColour,
+                       juce::Colour textColour) override;
+    void drawBlackNote(int midiNoteNumber, juce::Graphics&, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour noteFillColour) override;
+};
+
+// A wheel beside the keyboard, seen edge-on in its slot. The pitch wheel runs
+// from -1 to 1 and springs back to its middle, the modulation wheel from 0 to
+// 1 and stays where it is left.
+class Wheel final : public juce::Component {
+  public:
+    Wheel(std::atomic<float>& target, bool springsBack, const juce::String& caption);
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override { set(0.0f); }
+
+  private:
+    juce::Rectangle<float> slot() const;
+    void set(float value);
+
+    std::atomic<float>& target_;
+    bool springsBack_;
+    juce::String caption_;
+    float value_ = 0.0f, grabValue_ = 0.0f;
+};
+
 // A lamp of the panel, centred in the area.
 void drawLamp(juce::Graphics& g, juce::Rectangle<float> area, bool on);
 
@@ -41,6 +82,8 @@ class PanelLook final : public juce::LookAndFeel_V4 {
                           float rotaryEndAngle, juce::Slider&) override;
     // Half a fader cap: the room the track leaves at either end, so that the cap is not cut off there.
     int getSliderThumbRadius(juce::Slider&) override { return 21; }
+    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
+    void drawComboBox(juce::Graphics&, int width, int height, bool down, int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
     juce::Font getComboBoxFont(juce::ComboBox&) override { return panelFont(14.0f); }
     juce::Font getPopupMenuFont() override { return panelFont(15.0f); }
 };

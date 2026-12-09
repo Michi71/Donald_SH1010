@@ -15,7 +15,12 @@
 //   switch_cap.png   the cap of a slide switch
 //   button.png       a key, and button_down.png the same pressed
 //   lamp_on.png      a lamp lit, and lamp_off.png dark
-//   panel.png        the panel's surface, repeated over the window
+//   panel.png        the panel's surface, repeated over the window and,
+//                    a shade darker, over its sections
+//   header.png       the dark strip a section's title stands on, repeated
+//   key_dark.png     a dark key: the buttons with a legend on them, the
+//                    lists; key_dark_on.png the same lit
+//   piano_white.png  a white key of the keyboard, piano_black.png a black one
 //
 // All but the panel have a transparent surround and are drawn at half their
 // size in pixels or smaller, so that they stay sharp on a dense screen.
@@ -26,5 +31,12 @@ const juce::Image& image(const juce::String& name);
 
 // Draws the picture into the area, keeping its proportions; false if there is none.
 bool draw(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> area);
+
+// Draws the picture over the whole area: its corners keep their shape (cap is
+// their size in the picture's pixels), what lies between is stretched.
+bool drawSliced(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> area, int cap);
+
+// Fills the area with the repeated picture (at half its size in pixels).
+bool fillTiled(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> area, float cornerSize = 0.0f);
 
 } // namespace sh1010plug::skin

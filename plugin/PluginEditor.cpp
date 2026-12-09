@@ -25,6 +25,8 @@ constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
 constexpr int kTabsY = kLowerY + kHeader + kLowerBody + 10;
 constexpr int kTabsHeight = 26;
 constexpr int kLayerY = kTabsY + kTabsHeight + 6;
+constexpr int kKeyWidth = 52;                     // a white key: 5.4 times as long as wide
+constexpr int kWheelsWidth = 220;
 constexpr int kZoneHeight = 280;                  // the keyboard alone: about as deep as on the instrument
 constexpr int kLayerHeight = kHeader + kLowerBody; // a layer is a row like the controllers', with the keys below it
 constexpr int kHeight = kLayerY + kZoneHeight + kMargin;
@@ -33,15 +35,7 @@ constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMI
 
 template <typename Sections>
 void drawSections(juce::Graphics& g, const Sections& sections) {
-    for (const auto& section : sections) {
-        g.setColour(colour::panelDark);
-        g.fillRoundedRectangle(section.bounds.toFloat(), 3.0f);
-        g.setColour(colour::header);
-        g.fillRoundedRectangle(section.bounds.withHeight(kHeader).toFloat(), 3.0f);
-        g.setColour(colour::legend);
-        g.setFont(panelFont(12.5f, true));
-        g.drawText(section.title, section.bounds.withHeight(kHeader).reduced(8, 0), juce::Justification::centredLeft);
-    }
+    for (const auto& section : sections) drawSection(g, section.bounds, kHeader, section.title);
 }
 
 } // namespace
@@ -49,7 +43,8 @@ void drawSections(juce::Graphics& g, const Sections& sections) {
 void DonaldSH1010Editor::Layer::paint(juce::Graphics& g) { drawSections(g, sections); }
 
 DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
-    : AudioProcessorEditor(&p), processor_(p), keyboard_(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), stepEditor_(p) {
+    : AudioProcessorEditor(&p), processor_(p), keyboard_(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard),
+      bendWheel_(p.wheelBend, true, "BEND"), modWheel_(p.wheelMod, false, "MOD"), stepEditor_(p) {
     setLookAndFeel(&look_);
     auto& state = processor_.apvts;
     const auto fader = [&state](const char* paramId, const char* caption) { return std::make_unique<PanelSlider>(state, paramId, caption); };
@@ -265,15 +260,16 @@ void DonaldSH1010Editor::buildLayers() {
         layer.setBounds(kMargin, kLayerY, kWidth - 2 * kMargin, kLayerHeight);
         addChildComponent(layer);
     }
-    const int width = kWidth - 2 * kMargin;
 
     // ---- 0: the 32 keys, F to C
     keyboard_.setAvailableRange(sh1010::cal::kLowestKey, sh1010::cal::kLowestKey + sh1010::cal::kKeyCount - 1);
-    keyboard_.setKeyWidth(static_cast<float>(width) / 19.0f); // 19 white keys
+    keyboard_.setKeyWidth(static_cast<float>(kKeyWidth)); // 19 white keys
     keyboard_.setOctaveForMiddleC(4);
     keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, colour::accent.withAlpha(0.7f));
     keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colour::accent.withAlpha(0.25f));
     addAndMakeVisible(keyboard_);
+    addAndMakeVisible(bendWheel_);
+    addAndMakeVisible(modWheel_);
 
     // ---- 1: the clock and the steps
     beginRow(layers_[1], layers_[1].sections, 0, kLowerBody);
@@ -417,7 +413,16 @@ void DonaldSH1010Editor::showLayer(int index) {
     }
     // The keys stay: alone they fill the zone, under a layer they are shorter.
     const int top = index == 0 ? kLayerY : kLayerY + kLayerHeight + 6;
-    keyboard_.setBounds(kMargin, top, kWidth - 2 * kMargin, kLayerY + kZoneHeight - top);
+    const int height = kLayerY + kZoneHeight - top;
+    // The wheels to its left, the keys, and a strip of the panel to their right.
+    const auto old = wheelArea_.getUnion(cheekArea_);
+    wheelArea_ = {kMargin, top, kWheelsWidth, height};
+    keyboard_.setBounds(wheelArea_.getRight() + kSectionGap, top, 19 * kKeyWidth, height);
+    cheekArea_ = {keyboard_.getRight() + kSectionGap, top, kWidth - kMargin - keyboard_.getRight() - kSectionGap, height};
+    const auto wheels = wheelArea_.withTrimmedTop(kHeader).reduced(0, 4);
+    bendWheel_.setBounds(wheels.withWidth(60).withCentre({wheels.getCentreX() - 44, wheels.getCentreY()}));
+    modWheel_.setBounds(wheels.withWidth(60).withCentre({wheels.getCentreX() + 44, wheels.getCentreY()}));
+    repaint(old.getUnion(wheelArea_).getUnion(cheekArea_));
 }
 
 void DonaldSH1010Editor::chooseTuning() {
@@ -464,11 +469,7 @@ void DonaldSH1010Editor::loadPatch() {
 
 void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.fillAll(colour::panel);
-    if (const auto& surface = skin::image("panel"); surface.isValid()) { // repeated at half its size in pixels
-        g.setFillType(juce::FillType(surface, juce::AffineTransform::scale(0.5f)));
-        g.setOpacity(1.0f);
-        g.fillAll();
-    }
+    skin::fillTiled(g, "panel", getLocalBounds().toFloat());
 
     // the name plate
     g.setColour(colour::accent);
@@ -480,6 +481,8 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     for (const auto& [area, text] : titleLabels_) g.drawText(text, area, juce::Justification::centredLeft);
 
     drawSections(g, sections_);
+    drawSection(g, wheelArea_, kHeader, "PITCH / MOD");
+    drawSection(g, cheekArea_, 0, {});
     drawLamp(g, clockLampArea_.toFloat(), clockLamp_);
     drawLamp(g, gateLampArea_.toFloat(), gateLamp_);
 

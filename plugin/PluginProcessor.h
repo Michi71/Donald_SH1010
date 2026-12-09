@@ -94,6 +94,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
 
     // The layer the editor showed last (not saved with the state).
     std::atomic<int> editorLayer{0};
+    // The editor's wheels: pitch bend -1..1 and modulation 0..1. They reach the synth as MIDI would.
+    std::atomic<float> wheelBend{0.0f}, wheelMod{0.0f};
 
     // ---- For tests ---------------------------------------------------------
     sh1010::Synth& engine() noexcept { return synth_; }
@@ -137,6 +139,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     bool sequencePending_ = false;    // both guarded by sequenceLock_
     bool pendingKeepsPosition_ = false;
 
+    float wheelBendSent_ = 0.0f, wheelModSent_ = 0.0f; // audio thread
     mutable juce::CriticalSection memoryLock_; // the two memories
     std::array<juce::String, kMemorySlots> patchNames_;
     PatchValues defaultPatch() const;       // the parameters' defaults

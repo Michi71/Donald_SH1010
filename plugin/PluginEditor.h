@@ -58,7 +58,9 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     std::vector<Section> sections_;
     std::array<Layer, kLayers> layers_;
     std::array<juce::TextButton, kLayers> layerButtons_;
-    juce::MidiKeyboardComponent keyboard_;
+    sh1010plug::PanelKeyboard keyboard_;
+    sh1010plug::Wheel bendWheel_, modWheel_;
+    juce::Rectangle<int> wheelArea_, cheekArea_; // beside the keyboard
     sh1010plug::StepEditor stepEditor_;
     sh1010plug::LampButton* keyTransposeButton_ = nullptr;
 

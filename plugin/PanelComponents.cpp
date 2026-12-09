@@ -37,6 +37,83 @@ void drawLamp(juce::Graphics& g, juce::Rectangle<float> area, bool on) {
     g.fillEllipse(area);
 }
 
+void drawSection(juce::Graphics& g, juce::Rectangle<int> bounds, int headerHeight, const juce::String& title) {
+    const auto area = bounds.toFloat();
+    const auto header = area.withHeight(static_cast<float>(headerHeight));
+    if (skin::fillTiled(g, "panel", area, 3.0f)) {
+        g.setColour(juce::Colours::black.withAlpha(0.07f)); // a shade darker than the panel around it
+        g.fillRoundedRectangle(area, 3.0f);
+        // pressed a little into the panel: a shadow under its upper edge, light on its lower one
+        g.setColour(juce::Colours::black.withAlpha(0.22f));
+        g.drawRoundedRectangle(area.reduced(0.5f), 3.0f, 1.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.35f));
+        g.fillRect(area.getX() + 3.0f, area.getBottom(), area.getWidth() - 6.0f, 1.0f);
+    } else {
+        g.setColour(colour::panelDark);
+        g.fillRoundedRectangle(area, 3.0f);
+    }
+    if (skin::fillTiled(g, "header", header, 3.0f)) {
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.10f), 0.0f, header.getY(), juce::Colours::transparentWhite, 0.0f,
+                                               header.getBottom(), false));
+        g.fillRoundedRectangle(header, 3.0f);
+    } else {
+        g.setColour(colour::header);
+        g.fillRoundedRectangle(header, 3.0f);
+    }
+    g.setColour(colour::legend);
+    g.setFont(panelFont(12.5f, true));
+    g.drawText(title, header.reduced(8.0f, 0.0f), juce::Justification::centredLeft);
+}
+
+void drawSlot(juce::Graphics& g, juce::Rectangle<float> slot, float cornerSize) {
+    if (!skin::image("panel").isValid()) {
+        g.setColour(colour::slot);
+        g.fillRoundedRectangle(slot, cornerSize);
+        return;
+    }
+    // light on the edge below and to the right, then the dark of the slot, darkest under its upper edge
+    g.setColour(juce::Colours::white.withAlpha(0.45f));
+    g.fillRoundedRectangle(slot.translated(0.6f, 0.8f), cornerSize);
+    g.setColour(juce::Colour(0xff0b0b0c));
+    g.fillRoundedRectangle(slot, cornerSize);
+    g.setGradientFill(juce::ColourGradient(juce::Colours::transparentBlack, slot.getX(), 0.0f, juce::Colours::white.withAlpha(0.13f), slot.getRight(), 0.0f, false));
+    g.fillRoundedRectangle(slot.reduced(0.8f), cornerSize);
+}
+
+void PanelKeyboard::drawWhiteNote(int midiNoteNumber, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour lineColour,
+                                  juce::Colour textColour) {
+    if (!skin::drawSliced(g, "piano_white", area.withTrimmedRight(0.6f), 40)) {
+        juce::MidiKeyboardComponent::drawWhiteNote(midiNoteNumber, g, area, isDown, isOver, lineColour, textColour);
+        return;
+    }
+    g.setColour(juce::Colours::black.withAlpha(0.55f)); // the gap to the next key
+    g.fillRect(area.getRight() - 0.6f, area.getY(), 0.6f, area.getHeight());
+    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.35f), 0.0f, area.getY(), juce::Colours::transparentBlack, 0.0f, area.getY() + 10.0f, false));
+    g.fillRect(area.withHeight(10.0f)); // the panel's shadow on the keys
+    if (isDown || isOver) {
+        g.setColour(colour::accent.withAlpha(isDown ? 0.55f : 0.18f));
+        g.fillRect(area.withTrimmedRight(0.6f));
+    }
+    if (midiNoteNumber % 12 == 0) {
+        g.setColour(colour::ink.withAlpha(0.8f));
+        g.setFont(panelFont(11.0f, true));
+        g.drawText("C" + juce::String(midiNoteNumber / 12 - 1), area.withTrimmedBottom(5.0f), juce::Justification::centredBottom);
+    }
+}
+
+void PanelKeyboard::drawBlackNote(int midiNoteNumber, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver, juce::Colour noteFillColour) {
+    g.setColour(juce::Colours::black.withAlpha(0.35f)); // its shadow on the white keys
+    g.fillRect(area.translated(2.5f, 0.0f).withTrimmedBottom(-2.0f));
+    if (!skin::drawSliced(g, "piano_black", area, 36)) {
+        juce::MidiKeyboardComponent::drawBlackNote(midiNoteNumber, g, area, isDown, isOver, noteFillColour);
+        return;
+    }
+    if (isDown || isOver) {
+        g.setColour(colour::accent.withAlpha(isDown ? 0.6f : 0.25f));
+        g.fillRect(area.reduced(1.0f));
+    }
+}
+
 juce::Font panelFont(float height, bool bold) { return juce::Font(juce::FontOptions(face(bold)).withHeight(height * 1.12f)); }
 
 // ---- PanelLook ----------------------------------------------------------------
@@ -49,6 +126,33 @@ PanelLook::PanelLook() {
     setColour(juce::PopupMenu::backgroundColourId, colour::header);
     setColour(juce::PopupMenu::textColourId, colour::legend);
     setColour(juce::PopupMenu::highlightedBackgroundColourId, colour::accent);
+}
+
+void PanelLook::drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& background, bool highlighted, bool down) {
+    const auto area = button.getLocalBounds().toFloat();
+    if (!skin::drawSliced(g, button.getToggleState() ? "key_dark_on" : "key_dark", area, 30)) {
+        juce::LookAndFeel_V4::drawButtonBackground(g, button, background, highlighted, down);
+        return;
+    }
+    if (down || highlighted) {
+        g.setColour(down ? juce::Colours::black.withAlpha(0.25f) : juce::Colours::white.withAlpha(0.07f));
+        g.fillRoundedRectangle(area.reduced(1.0f), 3.0f);
+    }
+}
+
+void PanelLook::drawComboBox(juce::Graphics& g, int width, int height, bool down, int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox& box) {
+    const auto area = juce::Rectangle<int>(width, height).toFloat();
+    if (!skin::drawSliced(g, "key_dark", area, 30)) {
+        juce::LookAndFeel_V4::drawComboBox(g, width, height, down, buttonX, buttonY, buttonW, buttonH, box);
+        return;
+    }
+    juce::Path arrow;
+    const auto zone = juce::Rectangle<float>(static_cast<float>(width) - 24.0f, 0.0f, 16.0f, static_cast<float>(height));
+    arrow.startNewSubPath(zone.getX() + 3.0f, zone.getCentreY() - 2.0f);
+    arrow.lineTo(zone.getCentreX(), zone.getCentreY() + 3.0f);
+    arrow.lineTo(zone.getRight() - 3.0f, zone.getCentreY() - 2.0f);
+    g.setColour(colour::legend.withAlpha(box.isEnabled() ? 0.9f : 0.3f));
+    g.strokePath(arrow, juce::PathStrokeType(2.0f));
 }
 
 void PanelLook::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height, float sliderPos, float, float,
@@ -72,8 +176,7 @@ void PanelLook::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int
         const float half = i % 5 == 0 ? 13.0f : 9.0f;
         g.fillRect(juce::Rectangle<float>(centre - half, lineY - 0.5f, 2.0f * half, 1.0f));
     }
-    g.setColour(colour::slot);
-    g.fillRoundedRectangle(juce::Rectangle<float>(centre - 2.5f, area.getY() - 6.0f, 5.0f, area.getHeight() + 12.0f), 2.0f);
+    drawSlot(g, juce::Rectangle<float>(centre - 2.5f, area.getY() - 6.0f, 5.0f, area.getHeight() + 12.0f), 2.0f);
 
     if (skin::draw(g, "fader_cap", juce::Rectangle<float>(34.0f, 40.0f).withCentre({centre, sliderPos}))) return;
     const juce::Rectangle<float> cap(centre - 9.0f, sliderPos - 13.0f, 18.0f, 26.0f);
@@ -192,8 +295,7 @@ float SlideSwitch::positionY(int index) const {
 
 void SlideSwitch::paint(juce::Graphics& g) {
     const auto slot = track();
-    g.setColour(colour::slot);
-    g.fillRoundedRectangle(slot, 3.0f);
+    drawSlot(g, slot, 3.0f);
     if (!skin::draw(g, "switch_cap", juce::Rectangle<float>(22.0f, 22.0f).withCentre({slot.getCentreX(), positionY(value_)}))) {
         g.setColour(colour::cap.brighter(0.5f));
         g.fillRoundedRectangle(juce::Rectangle<float>(14.0f, 14.0f).withCentre({slot.getCentreX(), positionY(value_)}), 2.0f);
@@ -227,6 +329,75 @@ void SlideSwitch::mouseDrag(const juce::MouseEvent& event) { pick(event.position
 
 void SlideSwitch::mouseUp(const juce::MouseEvent&) { attachment_.endGesture(); }
 
+// ---- Wheel --------------------------------------------------------------------
+
+Wheel::Wheel(std::atomic<float>& target, bool springsBack, const juce::String& caption)
+    : target_(target), springsBack_(springsBack), caption_(caption), value_(target.load()) {
+    setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+}
+
+juce::Rectangle<float> Wheel::slot() const {
+    auto area = getLocalBounds().toFloat().reduced(0.0f, 4.0f);
+    if (getHeight() > 120) area.removeFromBottom(kCaptionHeight + 8.0f); // room for the caption only where there is some
+    return area.withSizeKeepingCentre(juce::jmin(34.0f, area.getWidth()), area.getHeight());
+}
+
+void Wheel::set(float value) {
+    value_ = juce::jlimit(springsBack_ ? -1.0f : 0.0f, 1.0f, value);
+    target_.store(value_, std::memory_order_relaxed);
+    repaint();
+}
+
+void Wheel::mouseDown(const juce::MouseEvent&) { grabValue_ = value_; }
+
+void Wheel::mouseDrag(const juce::MouseEvent& event) {
+    const float range = springsBack_ ? 2.0f : 1.0f;
+    set(grabValue_ - range * static_cast<float>(event.getDistanceFromDragStartY()) / (0.8f * slot().getHeight()));
+}
+
+void Wheel::mouseUp(const juce::MouseEvent&) {
+    if (springsBack_) set(0.0f);
+}
+
+void Wheel::paint(juce::Graphics& g) {
+    const auto well = slot();
+    drawSlot(g, well.expanded(3.0f), 4.0f);
+    const auto body = well.reduced(2.0f, 1.0f);
+
+    // the wheel's rim, a cylinder seen from the side: bright where it faces us, dark where it turns away
+    juce::ColourGradient shade(juce::Colour(0xff050506), 0.0f, body.getY(), juce::Colour(0xff050506), 0.0f, body.getBottom(), false);
+    shade.addColour(0.18, juce::Colour(0xff26272a));
+    shade.addColour(0.45, juce::Colour(0xff4a4c50));
+    shade.addColour(0.60, juce::Colour(0xff3a3c40));
+    shade.addColour(0.85, juce::Colour(0xff17181a));
+    g.setGradientFill(shade);
+    g.fillRoundedRectangle(body, 3.0f);
+
+    // its ridges and the white mark turn with it
+    constexpr float kVisible = 1.35f; // radians of the rim to either side of the middle
+    const float turn = springsBack_ ? value_ * 0.75f : (value_ - 0.5f) * 1.5f;
+    const float radius = 0.5f * body.getHeight() / std::sin(kVisible);
+    const auto line = [&](float angle, juce::Colour colour, float thickness) {
+        if (std::abs(angle) >= kVisible) return;
+        const float y = body.getCentreY() - radius * std::sin(angle);
+        const float facing = std::cos(angle); // thinner and fainter towards the edges
+        g.setColour(colour.withMultipliedAlpha(0.35f + 0.65f * facing));
+        g.fillRect(juce::Rectangle<float>(body.getX() + 1.5f, y - 0.5f * thickness * facing, body.getWidth() - 3.0f, juce::jmax(0.6f, thickness * facing)));
+    };
+    constexpr float kRidge = 0.16f;
+    for (int i = -24; i <= 24; ++i) {
+        if (i == 0) continue;
+        const float angle = turn + static_cast<float>(i) * kRidge;
+        line(angle, juce::Colours::black.withAlpha(0.6f), 1.6f);
+        line(angle + 0.03f, juce::Colours::white.withAlpha(0.10f), 1.0f);
+    }
+    line(turn, juce::Colour(0xfff0f0ea), 3.0f);
+
+    g.setColour(juce::Colours::white.withAlpha(0.10f)); // a sheen along the rim's left edge
+    g.fillRect(body.getX() + 1.0f, body.getY() + 3.0f, 1.2f, body.getHeight() - 6.0f);
+    if (getHeight() > 120) drawCaption(g, caption_, getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 8));
+}
+
 // ---- LampButton ---------------------------------------------------------------
 
 LampButton::LampButton(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption, Kind kind, int index,
@@ -252,11 +423,8 @@ void LampButton::paint(juce::Graphics& g) {
 
     const auto key = juce::Rectangle<float>(area.getWidth() - 12.0f, 26.0f).withCentre({area.getCentreX(), 34.0f});
     const bool pressedPicture = down_ && skin::image("button_down").isValid();
-    if (const auto& picture = skin::image(pressedPicture ? "button_down" : "button"); picture.isValid()) {
-        // stretched to the key's width, which differs from button to button
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.setOpacity(1.0f); // a picture is drawn with the opacity of the colour set last
-        g.drawImage(picture, key.expanded(3.0f).translated(0.0f, down_ && !pressedPicture ? 1.5f : 0.0f), juce::RectanglePlacement::stretchToFit);
+    if (skin::image("button").isValid()) { // its corners kept, its middle stretched to the key's width
+        skin::drawSliced(g, pressedPicture ? "button_down" : "button", key.expanded(3.0f).translated(0.0f, down_ && !pressedPicture ? 1.5f : 0.0f), 30);
     } else {
         g.setColour(juce::Colours::black.withAlpha(0.3f));
         g.fillRoundedRectangle(key.translated(1.0f, down_ ? 1.0f : 2.5f), 3.0f);

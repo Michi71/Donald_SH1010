@@ -283,6 +283,14 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     const int numChannels = buffer.getNumChannels();
     if (numChannels == 0) return;
 
+    if (const float bend = wheelBend.load(std::memory_order_relaxed); bend != wheelBendSent_) {
+        wheelBendSent_ = bend;
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, juce::jlimit(0, 16383, juce::roundToInt(8192.0f + bend * 8191.0f))), 0);
+    }
+    if (const float mod = wheelMod.load(std::memory_order_relaxed); mod != wheelModSent_) {
+        wheelModSent_ = mod;
+        midi.addEvent(juce::MidiMessage::controllerEvent(1, 1, juce::jlimit(0, 127, juce::roundToInt(mod * 127.0f))), 0);
+    }
     keyboardState.processNextMidiBuffer(midi, 0, numSamples, true);
 
     {

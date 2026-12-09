@@ -61,6 +61,10 @@ The panel has one control per control of the instrument. On top of that:
 - The sequence and the key transposition are saved with the project, as the
   battery keeps them in the instrument.
 
+Beside the keyboard sit a pitch wheel, which springs back, and a modulation
+wheel; they act as the pitch bend and the modulation wheel of a MIDI
+keyboard do, through the BENDER section's sensitivities.
+
 ## The panel's pictures
 
 Knobs, fader caps, switch caps, keys, lamps and the panel's surface are
