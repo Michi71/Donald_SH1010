@@ -24,8 +24,9 @@ constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
 constexpr int kTabsY = kLowerY + kHeader + kLowerBody + 10;
 constexpr int kTabsHeight = 26;
 constexpr int kLayerY = kTabsY + kTabsHeight + 6;
-constexpr int kLayerHeight = kHeader + kLowerBody;
-constexpr int kHeight = kLayerY + kLayerHeight + kMargin;
+constexpr int kZoneHeight = 280;                  // the keyboard alone: about as deep as on the instrument
+constexpr int kLayerHeight = kHeader + kLowerBody; // a layer is a row like the controllers', with the keys below it
+constexpr int kHeight = kLayerY + kZoneHeight + kMargin;
 
 constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMICS", "MODULATION", "FILTER", "EFFECTS"};
 
@@ -278,12 +279,11 @@ void DonaldSH1010Editor::buildLayers() {
 
     // ---- 0: the 32 keys, F to C
     keyboard_.setAvailableRange(sh1010::cal::kLowestKey, sh1010::cal::kLowestKey + sh1010::cal::kKeyCount - 1);
-    keyboard_.setBounds(0, 0, width, kLayerHeight);
     keyboard_.setKeyWidth(static_cast<float>(width) / 19.0f); // 19 white keys
     keyboard_.setOctaveForMiddleC(4);
     keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, colour::accent.withAlpha(0.7f));
     keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colour::accent.withAlpha(0.25f));
-    layers_[0].addAndMakeVisible(keyboard_);
+    addAndMakeVisible(keyboard_);
 
     // ---- 1: the clock and the steps
     beginRow(layers_[1], layers_[1].sections, 0, kLowerBody);
@@ -418,6 +418,9 @@ void DonaldSH1010Editor::showLayer(int index) {
         layers_[static_cast<size_t>(i)].setVisible(i == index);
         layerButtons_[static_cast<size_t>(i)].setToggleState(i == index, juce::dontSendNotification);
     }
+    // The keys stay: alone they fill the zone, under a layer they are shorter.
+    const int top = index == 0 ? kLayerY : kLayerY + kLayerHeight + 6;
+    keyboard_.setBounds(kMargin, top, kWidth - 2 * kMargin, kLayerY + kZoneHeight - top);
 }
 
 void DonaldSH1010Editor::chooseTuning() {
