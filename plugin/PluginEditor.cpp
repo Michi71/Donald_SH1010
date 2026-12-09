@@ -15,15 +15,19 @@ constexpr int kHeader = 22;
 constexpr int kSectionGap = 6;
 constexpr int kPad = 8;
 constexpr int kFader = 46;
+constexpr int kKnob = 72;
+constexpr int kButton = 64;
 constexpr int kUpperBody = 214;
 constexpr int kLowerBody = 150;
-constexpr int kKeyboardHeight = 112;
-constexpr int kStripHeight = 188;
-constexpr int kUpperY = kTitleHeight + kStripHeight;
+constexpr int kUpperY = kTitleHeight;
 constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
-constexpr int kStepsY = kLowerY + kHeader + kLowerBody + 10;
-constexpr int kKeyboardY = kStepsY + sh1010plug::StepEditor::kHeight + 10;
-constexpr int kHeight = kKeyboardY + kKeyboardHeight + kMargin;
+constexpr int kTabsY = kLowerY + kHeader + kLowerBody + 10;
+constexpr int kTabsHeight = 26;
+constexpr int kLayerY = kTabsY + kTabsHeight + 6;
+constexpr int kLayerHeight = kHeader + kLowerBody;
+constexpr int kHeight = kLayerY + kLayerHeight + kMargin;
+
+constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMICS", "MODULATION", "FILTER", "EFFECTS"};
 
 void drawLamp(juce::Graphics& g, juce::Rectangle<int> area, bool on) {
     const auto lamp = area.toFloat();
@@ -35,7 +39,22 @@ void drawLamp(juce::Graphics& g, juce::Rectangle<int> area, bool on) {
     g.fillEllipse(lamp);
 }
 
+template <typename Sections>
+void drawSections(juce::Graphics& g, const Sections& sections) {
+    for (const auto& section : sections) {
+        g.setColour(colour::panelDark);
+        g.fillRoundedRectangle(section.bounds.toFloat(), 3.0f);
+        g.setColour(colour::header);
+        g.fillRoundedRectangle(section.bounds.withHeight(kHeader).toFloat(), 3.0f);
+        g.setColour(colour::legend);
+        g.setFont(panelFont(12.5f, true));
+        g.drawText(section.title, section.bounds.withHeight(kHeader).reduced(8, 0), juce::Justification::centredLeft);
+    }
+}
+
 } // namespace
+
+void DonaldSH1010Editor::Layer::paint(juce::Graphics& g) { drawSections(g, sections); }
 
 DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     : AudioProcessorEditor(&p), processor_(p), keyboard_(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), stepEditor_(p) {
@@ -48,9 +67,12 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     const auto slide = [&state](const char* paramId, const char* caption, const juce::StringArray& positions) {
         return std::make_unique<SlideSwitch>(state, paramId, caption, positions);
     };
+    const auto lamp = [&state](const char* paramId, const char* caption, LampButton::Kind kind, int index = 1, const char* second = "") {
+        return std::make_unique<LampButton>(state, paramId, caption, kind, index, second);
+    };
 
     // ---- The synthesizer, left to right
-    beginRow(kUpperY, kUpperBody);
+    beginRow(*this, sections_, kUpperY, kUpperBody);
     beginSection("MODULATOR");
     place(fader(id::lfoRate, "LFO/CLK\nRATE"), kFader + 8);
     place(slide(id::lfoWave, "WAVE FORM", {"TRI", "SQUARE", "RANDOM", "NOISE", "SAW", "REV SAW"}), 80);
@@ -90,17 +112,17 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     place(fader(id::envD, "D"), kFader);
     place(fader(id::envS, "S"), kFader);
     place(fader(id::envR, "R"), kFader);
-    endSection(kWidth - kMargin - cursorX_ - kPad);
+    endSection(rest());
     gateLampArea_ = juce::Rectangle<int>(9, 9).withCentre({sections_.back().bounds.getRight() - 14, kUpperY + kHeader / 2});
 
     // ---- Controllers and function buttons
-    beginRow(kLowerY, kLowerBody);
+    beginRow(*this, sections_, kLowerY, kLowerBody);
     beginSection("CONTROLLERS");
-    place(knob(id::volume, "VOLUME"), 72);
-    place(knob(id::portaTime, "PORTAMENTO"), 72);
+    place(knob(id::volume, "VOLUME"), kKnob);
+    place(knob(id::portaTime, "PORTAMENTO"), kKnob);
     place(slide(id::portaMode, "PORTAMENTO", {"ON", "OFF", "AUTO"}), 70);
     place(slide(id::transpose, "TRANSPOSE", {"L", "M", "H"}), 66);
-    place(knob(id::tune, "TUNE"), 72);
+    place(knob(id::tune, "TUNE"), kKnob);
     endSection();
 
     beginSection("BENDER");
@@ -110,61 +132,32 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     endSection();
 
     beginSection("SEQUENCER");
-    place(std::make_unique<LampButton>(state, id::seqMode, "LOAD", LampButton::Kind::Choice, 1), 64);
-    place(std::make_unique<LampButton>(state, id::seqMode, "PLAY", LampButton::Kind::Choice, 2), 64);
+    place(lamp(id::seqMode, "LOAD", LampButton::Kind::Choice, 1), kButton);
+    place(lamp(id::seqMode, "PLAY", LampButton::Kind::Choice, 2), kButton);
     endSection();
     stepsArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 96).reduced(6, 4);
 
     beginSection("ARPEGGIO");
-    place(std::make_unique<LampButton>(state, id::arpMode, "UP", LampButton::Kind::Choice, 1), 64);
-    place(std::make_unique<LampButton>(state, id::arpMode, "U&D", LampButton::Kind::Choice, 2), 64);
-    place(std::make_unique<LampButton>(state, id::arpMode, "DOWN", LampButton::Kind::Choice, 3), 64);
+    place(lamp(id::arpMode, "UP", LampButton::Kind::Choice, 1), kButton);
+    place(lamp(id::arpMode, "U&D", LampButton::Kind::Choice, 2), kButton);
+    place(lamp(id::arpMode, "DOWN", LampButton::Kind::Choice, 3), kButton);
+    place(lamp(id::arpMode, "RANDOM", LampButton::Kind::Choice, 4), kButton);
+    place(lamp(id::arpMode, "AS PLAYED", LampButton::Kind::Choice, 5), kButton);
+    place(slide(id::arpOctaves, "OCTAVES", {"1", "2", "3", "4"}), 60);
     endSection();
 
     beginSection("HOLD / KEY TRANSPOSE");
-    place(std::make_unique<LampButton>(state, id::hold, "HOLD", LampButton::Kind::Toggle, 1, "LEGATO"), 78);
-    keyTransposeButton_ = place(std::make_unique<LampButton>(state, id::keyTranspose, "KEY TRANSPOSE", LampButton::Kind::Momentary, 1, "REST"), 92);
+    place(lamp(id::hold, "HOLD", LampButton::Kind::Toggle, 1, "LEGATO"), 78);
+    keyTransposeButton_ = place(lamp(id::keyTranspose, "KEY TRANSPOSE", LampButton::Kind::Momentary, 1, "REST"), 92);
     keyTransposeButton_->lamp = [this] { return keyShift_ != 0; };
-    endSection();
+    endSection(rest());
     keyShiftArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 96).reduced(6, 4);
 
-    // EXT CLK IN: the host's tempo instead of a plug in the jack
-    beginSection("CLOCK");
-    const int clockX = cursorX_;
-    endSection(kWidth - kMargin - cursorX_ - kPad);
-    const int clockWidth = sections_.back().bounds.getRight() - kPad - clockX;
-    clockSource_.addItemList({"LFO (as the SH-101)", "Host tempo", "TEMPO (own)"}, 1);
-    clockDivision_.addItemList({"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"}, 1);
-    clockSource_.setBounds(clockX, kLowerY + kHeader + 22, clockWidth, 26);
-    clockDivision_.setBounds(clockX, kLowerY + kHeader + 76, clockWidth, 26);
-    addAndMakeVisible(clockSource_);
-    addAndMakeVisible(clockDivision_);
-    clockSourceAttachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, id::clockSource, clockSource_);
-    clockDivisionAttachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, id::clockDivision, clockDivision_);
-
-    // ---- The 32 keys, F to C
-    keyboard_.setAvailableRange(sh1010::cal::kLowestKey, sh1010::cal::kLowestKey + sh1010::cal::kKeyCount - 1);
-    keyboard_.setBounds(kMargin, kKeyboardY, kWidth - 2 * kMargin, kKeyboardHeight);
-    keyboard_.setKeyWidth(static_cast<float>(keyboard_.getWidth()) / 19.0f); // 19 white keys
-    keyboard_.setOctaveForMiddleC(4);
-    keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, colour::accent.withAlpha(0.7f));
-    keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colour::accent.withAlpha(0.25f));
-    addAndMakeVisible(keyboard_);
-    stepEditor_.setBounds(kMargin, kStepsY, kWidth - 2 * kMargin, sh1010plug::StepEditor::kHeight);
-    addAndMakeVisible(stepEditor_);
-
-    buildStrip();
-
-    loadPatch_.setTooltip("Load a patch or pattern file of the Roland SH-01A (.PRM)");
-    loadPatch_.setBounds(kWidth - kMargin - 300, 12, 104, 24);
-    loadPatch_.onClick = [this] { loadPatch(); };
-    loadTuning_.setTooltip("Microtuning: load a scale file of the Scala format (.scl), or return to equal temperament");
-    loadTuning_.setBounds(kWidth - kMargin - 520, 12, 210, 24);
-    loadTuning_.onClick = [this] { chooseTuning(); };
-    addAndMakeVisible(loadTuning_);
-    addAndMakeVisible(loadPatch_);
+    buildTitle();
+    buildLayers();
 
     setSize(kWidth, kHeight);
+    showLayer(processor_.editorLayer.load());
     startTimerHz(30);
 }
 
@@ -173,10 +166,12 @@ DonaldSH1010Editor::~DonaldSH1010Editor() {
     setLookAndFeel(nullptr);
 }
 
-void DonaldSH1010Editor::beginRow(int y, int bodyHeight) {
+void DonaldSH1010Editor::beginRow(juce::Component& parent, std::vector<Section>& sections, int y, int bodyHeight) {
+    rowParent_ = &parent;
+    rowSections_ = &sections;
     rowY_ = y;
     rowBody_ = bodyHeight;
-    cursorX_ = kMargin;
+    cursorX_ = &parent == this ? kMargin : 0;
 }
 
 void DonaldSH1010Editor::beginSection(const juce::String& title) {
@@ -187,27 +182,27 @@ void DonaldSH1010Editor::beginSection(const juce::String& title) {
 
 void DonaldSH1010Editor::endSection(int extraWidth) {
     cursorX_ += kPad + juce::jmax(0, extraWidth);
-    sections_.push_back({sectionTitle_, {sectionX_, rowY_, cursorX_ - sectionX_, kHeader + rowBody_}});
+    rowSections_->push_back({sectionTitle_, {sectionX_, rowY_, cursorX_ - sectionX_, kHeader + rowBody_}});
     cursorX_ += kSectionGap;
 }
+
+int DonaldSH1010Editor::rest() const { return (rowParent_ == this ? kWidth - kMargin : kWidth - 2 * kMargin) - cursorX_ - kPad; }
 
 template <typename Control>
 Control* DonaldSH1010Editor::place(std::unique_ptr<Control> control, int width) {
     Control* raw = control.get();
     raw->setBounds(cursorX_, rowY_ + kHeader + 4, width, rowBody_ - 8);
-    addAndMakeVisible(*raw);
+    rowParent_->addAndMakeVisible(*raw);
     controls_.push_back(std::move(control));
     cursorX_ += width;
     return raw;
 }
 
-void DonaldSH1010Editor::buildStrip() {
-    auto& state = processor_.apvts;
-    int x = kMargin;
-    int y = kTitleHeight + 4;
-    const int height = 26;
+void DonaldSH1010Editor::buildTitle() {
+    int x = kMargin + 250;
+    const int y = 11, height = 24;
     const auto label = [&](const juce::String& text, int width) {
-        stripLabels_.push_back({{x, y, width, height}, text});
+        titleLabels_.push_back({{x, y, width, height}, text});
         x += width;
     };
     const auto put = [&](juce::Component& component, int width) {
@@ -215,194 +210,214 @@ void DonaldSH1010Editor::buildStrip() {
         addAndMakeVisible(component);
         x += width + 6;
     };
-    const auto combo = [&](juce::ComboBox& box, const char* paramId, const juce::StringArray& items, int width) {
-        box.addItemList(items, 1);
-        put(box, width);
-        comboAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, paramId, box));
-    };
-    const auto toggle = [&](juce::ToggleButton& button, const char* paramId, int width) {
-        button.setColour(juce::ToggleButton::textColourId, colour::ink);
-        button.setColour(juce::ToggleButton::tickColourId, colour::ink);
-        button.setColour(juce::ToggleButton::tickDisabledColourId, colour::ink.withAlpha(0.5f));
-        put(button, width);
-        buttonAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(state, paramId, button));
-    };
-    const auto number = [&](juce::Slider& slider, const char* paramId, int width) {
-        slider.setSliderStyle(juce::Slider::IncDecButtons);
-        slider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, width - 30, height);
-        slider.setColour(juce::Slider::textBoxTextColourId, colour::legend);
-        slider.setColour(juce::Slider::textBoxBackgroundColourId, colour::header);
-        slider.setColour(juce::Slider::textBoxOutlineColourId, colour::ink);
-        put(slider, width);
-        sliderAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, paramId, slider));
-    };
 
-    // ---- The memory: 8 banks of 8 patches and of 8 patterns
+    // The memory: 8 banks of 8 patches and of 8 patterns
     juce::StringArray slots;
     for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) slots.add(DonaldSH1010Processor::slotName(i));
-    label("PATCH", 44);
+    label("PATCH", 46);
     patchSlot_.addItemList(slots, 1);
     patchSlot_.setSelectedId(processor_.currentPatch() + 1, juce::dontSendNotification);
     patchSlot_.onChange = [this] { processor_.selectPatch(patchSlot_.getSelectedId() - 1); };
-    put(patchSlot_, 62);
+    put(patchSlot_, 66);
     writePatch_.setTooltip("Store the panel in the selected patch");
     writePatch_.onClick = [this] { processor_.writePatch(patchSlot_.getSelectedId() - 1); };
-    put(writePatch_, 58);
-    x += 4;
-    label("PATTERN", 58);
+    put(writePatch_, 62);
+    x += 14;
+    label("PATTERN", 60);
     patternSlot_.addItemList(slots, 1);
     patternSlot_.setSelectedId(processor_.currentPattern() + 1, juce::dontSendNotification);
     patternSlot_.onChange = [this] { processor_.selectPattern(patternSlot_.getSelectedId() - 1); };
-    put(patternSlot_, 62);
+    put(patternSlot_, 66);
     writePattern_.setTooltip("Store the sequencer's steps in the selected pattern");
     writePattern_.onClick = [this] { processor_.writePattern(patternSlot_.getSelectedId() - 1); };
-    put(writePattern_, 58);
+    put(writePattern_, 62);
 
-    // ---- Beyond the SH-101
-    x += 6;
-    label("ASSIGN", 50);
-    combo(assignMode_, id::assignMode, {"MONO", "UNISON", "POLY", "CHORD"}, 84);
-    x += 2;
-    label("CHORD", 48);
-    static constexpr const char* chordIds[] = {id::chord2, id::chord3, id::chord4};
-    static constexpr const char* shiftIds[] = {id::chordShift2, id::chordShift3, id::chordShift4};
-    for (size_t i = 0; i < 3; ++i) {
-        chordOn_[i].setButtonText(juce::String(static_cast<int>(i) + 2));
-        chordOn_[i].setTooltip("Chord mode: voice " + juce::String(static_cast<int>(i) + 2) + " and its distance from the key in semitones");
-        toggle(chordOn_[i], chordIds[i], 38);
-        x -= 6;
-        number(chordShift_[i], shiftIds[i], 58);
-    }
-    x += 8;
-    toggle(lfoAdvanced_, id::lfoAdvanced, 76);
-    toggle(noiseVariation_, id::noiseVariation, 90);
-    label("VELOCITY", 58);
-    combo(velocityCurve_, id::velocityCurve, {"FIXED", "LIGHT", "MEDIUM", "HEAVY"}, 82);
-    label("A4", 22);
-    number(masterTune_, id::masterTune, 84);
-    jassert(x <= kWidth);
+    loadPatch_.setTooltip("Load a patch or pattern file of the Roland SH-01A (.PRM)");
+    loadPatch_.setBounds(kWidth - kMargin - 104, y, 104, height);
+    loadPatch_.onClick = [this] { loadPatch(); };
+    addAndMakeVisible(loadPatch_);
+    loadTuning_.setTooltip("Microtuning: load a scale file of the Scala format (.scl), or return to equal temperament");
+    loadTuning_.setBounds(kWidth - kMargin - 104 - 8 - 230, y, 230, height);
+    loadTuning_.onClick = [this] { chooseTuning(); };
+    addAndMakeVisible(loadTuning_);
+}
 
-    // ---- The second row: after Softube's Model 82
-    x = kMargin;
-    y += height + 4;
-    const auto bar = [&](const juce::String& text, int labelWidth, juce::Slider& slider, const char* paramId, const juce::String& tip) {
-        label(text, labelWidth);
-        slider.setSliderStyle(juce::Slider::LinearBar);
-        slider.setColour(juce::Slider::textBoxTextColourId, colour::legend);
-        slider.setTooltip(tip);
-        put(slider, 70);
-        sliderAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, paramId, slider));
-        x += 6;
+void DonaldSH1010Editor::buildLayers() {
+    auto& state = processor_.apvts;
+    const auto fader = [&state](const char* paramId, const char* caption) { return std::make_unique<PanelSlider>(state, paramId, caption); };
+    const auto knob = [&state](const char* paramId, const char* caption, bool showValue = false) {
+        return std::make_unique<PanelSlider>(state, paramId, caption, PanelSlider::Kind::Knob, showValue);
     };
-    label("LFO SYNC", 62);
-    lfoSync_.setTooltip("The LFO in step with the host's tempo: one cycle in this time. The RATE slider rests.");
-    combo(lfoSync_, id::lfoSync, {"OFF", "4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16"}, 84);
-    x += 6;
-    label("TRIGGER", 56);
-    triggerMode_.setTooltip("The modulation wheel: a switch as the SH-101's bender (ORIGINAL), or by degrees");
-    combo(triggerMode_, id::triggerMode, {"ORIGINAL", "CONTINUOUS"}, 112);
-    x += 6;
-    bar("VEL > VCF", 64, amounts_[0], id::velToVcf, "How far the key velocity opens the filter");
-    bar("VEL > VCA", 64, amounts_[1], id::velToVca, "How far the key velocity sets the level");
-    bar("AT > VCF", 56, amounts_[2], id::atToVcf, "How far aftertouch opens the filter");
-    bar("AT > VCA", 56, amounts_[3], id::atToVca, "How far aftertouch sets the level");
-    bar("DRIVE", 42, amounts_[4], id::drive, "Overdrive after the VCA");
-    bar("DOUBLING", 64, amounts_[5], id::doubling, "A second voice: beside the first up to 5, spread to the sides above");
-    jassert(x <= kWidth);
+    const auto slide = [&state](const char* paramId, const char* caption, const juce::StringArray& positions) {
+        return std::make_unique<SlideSwitch>(state, paramId, caption, positions);
+    };
+    const auto toggle = [&state](const char* paramId, const char* caption) {
+        return std::make_unique<LampButton>(state, paramId, caption, LampButton::Kind::Toggle);
+    };
+    const auto number = [&state](const char* paramId, const char* caption) { return std::make_unique<NumberBox>(state, paramId, caption); };
 
-    // ---- The third row: after the TAL BassLine 101
-    x = kMargin;
-    y += height + 4;
-    label("FILTER FM", 66);
-    static constexpr const char* fmIds[] = {id::fmPulse, id::fmSaw, id::fmSub, id::fmNoise};
-    static constexpr const char* fmNames[] = {"PULSE", "SAW", "SUB", "NOISE"};
-    static constexpr int fmWidths[] = {68, 58, 56, 68};
-    for (size_t i = 0; i < 4; ++i) {
-        fmSource_[i].setButtonText(fmNames[i]);
-        fmSource_[i].setTooltip("This source of the VCO modulates the cutoff at audio rate, whatever its mixer slider says");
-        toggle(fmSource_[i], fmIds[i], fmWidths[i]);
+    // The buttons that bring a layer up
+    const int tabWidth = (kWidth - 2 * kMargin - (kLayers - 1) * 4) / kLayers;
+    for (int i = 0; i < kLayers; ++i) {
+        auto& button = layerButtons_[static_cast<size_t>(i)];
+        button.setButtonText(kLayerNames[i]);
+        button.setClickingTogglesState(true);
+        button.setRadioGroupId(1);
+        button.setColour(juce::TextButton::buttonColourId, colour::header);
+        button.setColour(juce::TextButton::buttonOnColourId, colour::accent);
+        button.setColour(juce::TextButton::textColourOffId, colour::legend);
+        button.setColour(juce::TextButton::textColourOnId, colour::legend);
+        button.setBounds(kMargin + i * (tabWidth + 4), kTabsY, tabWidth, kTabsHeight);
+        button.onClick = [this, i] { showLayer(i); };
+        addAndMakeVisible(button);
+        auto& layer = layers_[static_cast<size_t>(i)];
+        layer.setBounds(kMargin, kLayerY, kWidth - 2 * kMargin, kLayerHeight);
+        addChildComponent(layer);
     }
-    bar("AMOUNT", 54, fmAmount_, id::fmAmount, "Depth of the filter FM: two octaves each way at the top");
-    x += 10;
-    filter12_.setTooltip("The filter with 12 dB per octave instead of the SH-101's 24");
-    toggle(filter12_, id::filter12, 66);
-    x += 10;
-    lfoInvert_.setTooltip("The LFO's waveform upside down");
-    toggle(lfoInvert_, id::lfoInvert, 78);
-    lfoKeyTrigger_.setTooltip("Every key restarts the LFO");
-    toggle(lfoKeyTrigger_, id::lfoKeyTrigger, 110);
-    vcoModSnap_.setTooltip("The depth of the VCO's MOD slider in whole semitones");
-    toggle(vcoModSnap_, id::vcoModSnap, 92);
-    envFull_.setTooltip("The ENV slider of the VCF sweeps 12.5 octaves instead of 8");
-    toggle(envFull_, id::envFull, 88);
-    bar("VEL > ENV", 64, velToEnv_, id::velToEnv, "How far the key velocity deepens the filter's envelope");
-    jassert(x <= kWidth);
+    const int width = kWidth - 2 * kMargin;
 
-    // ---- The fourth row: voices, arpeggio and sequencer beyond the SH-101
-    x = kMargin;
-    y += height + 4;
-    label("POLY VOICES", 82);
-    polyVoices_.setTooltip("How many keys sound at once in poly mode");
-    combo(polyVoices_, id::polyVoices, {"1", "2", "3", "4", "5", "6", "7", "8"}, 56);
-    x += 6;
-    label("UNISON", 54);
-    unisonVoices_.setTooltip("How many voices the unison stacks");
-    combo(unisonVoices_, id::unisonVoices, {"2", "3", "4", "5", "6", "7", "8"}, 56);
-    bar("DETUNE", 52, unisonDetune_, id::unisonDetune, "How far the unison's voices are spread: 11 cents each way in the middle, 22 at the top");
-    x += 6;
-    label("ARP", 30);
-    arpMode_.setTooltip("The arpeggio's order; RANDOM and AS PLAYED go beyond the three buttons");
-    combo(arpMode_, id::arpMode, {"OFF", "UP", "U&D", "DOWN", "RANDOM", "AS PLAYED"}, 104);
-    label("OCT", 30);
-    arpOctaves_.setTooltip("The arpeggio walks over this many octaves");
-    combo(arpOctaves_, id::arpOctaves, {"1", "2", "3", "4"}, 56);
-    x += 6;
-    bar("SHUFFLE", 58, shuffle_, id::shuffle, "Every second step of arpeggio and sequencer comes late, by up to half a step");
-    bar("GATE", 38, gateLength_, id::gateLength, "How long a sequencer step sounds: half the step at 5 as in the SH-101, into the next at the top");
-    x += 6;
-    label("TEMPO", 46);
-    tempo_.setTooltip("The tempo of arpeggio and sequencer in BPM, with the clock's SOURCE on TEMPO; STEP sets the note value");
-    number(tempo_, id::tempo, 96);
-    jassert(x <= kWidth);
+    // ---- 0: the 32 keys, F to C
+    keyboard_.setAvailableRange(sh1010::cal::kLowestKey, sh1010::cal::kLowestKey + sh1010::cal::kKeyCount - 1);
+    keyboard_.setBounds(0, 0, width, kLayerHeight);
+    keyboard_.setKeyWidth(static_cast<float>(width) / 19.0f); // 19 white keys
+    keyboard_.setOctaveForMiddleC(4);
+    keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, colour::accent.withAlpha(0.7f));
+    keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colour::accent.withAlpha(0.25f));
+    layers_[0].addAndMakeVisible(keyboard_);
 
-    // ---- The fifth and sixth row: more to shape the sound with
-    x = kMargin;
-    y += height + 4;
-    filterEnv_.setTooltip("The VCF follows an envelope of its own, with the four sliders beside; the panel's ENV keeps the VCA");
-    toggle(filterEnv_, id::filterEnv, 100);
-    bar("A", 14, more_[0], id::filterAttack, "Attack of the filter's envelope");
-    bar("D", 14, more_[1], id::filterDecay, "Decay of the filter's envelope");
-    bar("S", 14, more_[2], id::filterSustain, "Sustain of the filter's envelope");
-    bar("R", 14, more_[3], id::filterRelease, "Release of the filter's envelope");
-    x += 6;
-    bar("HIGH PASS", 68, more_[4], id::highPass, "A high-pass after the VCA: off at the bottom, then 20 Hz to 2.5 kHz");
-    bar("UNI WIDTH", 68, more_[5], id::unisonWidth, "The unison's voices spread between left and right (closes as DRIVE comes up)");
-    label("CHORUS", 54);
-    chorus_.setTooltip("A stereo chorus behind the voice");
-    combo(chorus_, id::chorus, {"OFF", "I", "II", "I+II"}, 74);
-    x += 6;
-    mpe_.setTooltip("MPE: on the MIDI channels above the first, pitch bend (48 semitones), pressure and controller 74 belong to the single note");
-    toggle(mpe_, id::mpe, 60);
-    jassert(x <= kWidth);
+    // ---- 1: the clock and the steps
+    beginRow(layers_[1], layers_[1].sections, 0, kLowerBody);
+    beginSection("CLOCK");
+    place(slide(id::clockSource, "SOURCE", {"LFO", "HOST", "TEMPO"}), 76);
+    place(slide(id::clockDivision, "STEP", {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"}), 66);
+    place(number(id::tempo, "TEMPO"), 100);
+    place(knob(id::shuffle, "SHUFFLE"), kKnob);
+    place(knob(id::gateLength, "GATE"), kKnob);
+    endSection();
+    beginSection("STEPS");
+    const int stepsX = cursorX_;
+    endSection(rest());
+    stepEditor_.setBounds(stepsX, kHeader + (kLowerBody - StepEditor::kHeight) / 2, layers_[1].sections.back().bounds.getRight() - kPad - stepsX,
+                          StepEditor::kHeight);
+    layers_[1].addAndMakeVisible(stepEditor_);
 
-    x = kMargin;
-    y += height + 4;
-    label("LFO 2", 44);
-    bar("RATE", 36, more_[6], id::lfo2Rate, "Rate of the second LFO: 0.1 to 30 Hz, as the first");
-    lfo2Wave_.setTooltip("Waveform of the second LFO");
-    combo(lfo2Wave_, id::lfo2Wave, {"TRIANGLE", "SQUARE", "SAW", "RANDOM"}, 100);
-    bar("VCO", 30, more_[7], id::lfo2Vco, "The second LFO on the pitch, up to an octave each way");
-    bar("VCF", 30, more_[8], id::lfo2Vcf, "The second LFO on the cutoff, up to four octaves each way");
-    bar("PW", 24, more_[9], id::lfo2Pw, "The second LFO on the pulse width");
-    x += 6;
-    label("DELAY", 46);
-    bar("TIME", 34, more_[10], id::delayTime, "The delay time, 20 ms to 1.5 s; rests while SYNC is on");
-    delaySync_.setTooltip("The delay time as a note value of the tempo (the own TEMPO, or the host's)");
-    combo(delaySync_, id::delaySync, {"OFF", "1/4", "1/8.", "1/8", "1/8T", "1/16"}, 74);
-    bar("FB", 22, more_[11], id::delayFeedback, "How much of the delay goes round again");
-    bar("MIX", 30, more_[12], id::delayMix, "The level of the delay; off at the bottom");
-    jassert(x <= kWidth);
-    jassert(x <= kWidth);
+    // ---- 2: the voices
+    beginRow(layers_[2], layers_[2].sections, 0, kLowerBody);
+    beginSection("ASSIGN");
+    place(slide(id::assignMode, "MODE", {"MONO", "UNISON", "POLY", "CHORD"}), 90);
+    endSection();
+    beginSection("UNISON");
+    place(knob(id::unisonVoices, "VOICES", true), kKnob);
+    place(knob(id::unisonDetune, "DETUNE"), kKnob);
+    place(knob(id::unisonWidth, "WIDTH"), kKnob);
+    endSection();
+    beginSection("POLY");
+    place(knob(id::polyVoices, "VOICES", true), kKnob);
+    endSection();
+    beginSection("CHORD");
+    static constexpr const char* chordOn[] = {id::chord2, id::chord3, id::chord4};
+    static constexpr const char* chordShift[] = {id::chordShift2, id::chordShift3, id::chordShift4};
+    static constexpr const char* chordName[] = {"VOICE 2", "VOICE 3", "VOICE 4"};
+    for (int i = 0; i < 3; ++i) {
+        place(toggle(chordOn[i], chordName[i]), kButton);
+        place(knob(chordShift[i], "SHIFT", true), kKnob);
+    }
+    endSection();
+    beginSection("MASTER TUNE");
+    place(number(id::masterTune, "A4"), 110);
+    endSection(rest());
+
+    // ---- 3: velocity, aftertouch, the wheel
+    beginRow(layers_[3], layers_[3].sections, 0, kLowerBody);
+    beginSection("VELOCITY");
+    place(slide(id::velocityCurve, "CURVE", {"FIXED", "LIGHT", "MEDIUM", "HEAVY"}), 90);
+    place(fader(id::velToVcf, "VCF"), kFader);
+    place(fader(id::velToVca, "VCA"), kFader);
+    place(fader(id::velToEnv, "VCF ENV"), kFader + 8);
+    endSection();
+    beginSection("AFTERTOUCH");
+    place(fader(id::atToVcf, "VCF"), kFader + 10);
+    place(fader(id::atToVca, "VCA"), kFader + 10);
+    endSection();
+    beginSection("MOD WHEEL");
+    place(slide(id::triggerMode, "LFO MOD", {"SWITCH", "CONTINUOUS"}), 116);
+    endSection();
+    beginSection("MPE");
+    place(toggle(id::mpe, "PER NOTE"), kButton + 10);
+    endSection(rest());
+
+    // ---- 4: more of the modulator, and a second one
+    beginRow(layers_[4], layers_[4].sections, 0, kLowerBody);
+    beginSection("LFO");
+    place(knob(id::lfoSync, "TEMPO SYNC", true), kKnob + 14);
+    place(toggle(id::lfoAdvanced, "FAST"), kButton);
+    place(toggle(id::lfoInvert, "INVERT"), kButton);
+    place(toggle(id::lfoKeyTrigger, "KEY TRIG"), kButton);
+    endSection();
+    beginSection("VCO MOD");
+    place(toggle(id::vcoModSnap, "SEMITONES"), kButton + 14);
+    endSection();
+    beginSection("LFO 2");
+    place(fader(id::lfo2Rate, "RATE"), kFader);
+    place(slide(id::lfo2Wave, "WAVE FORM", {"TRI", "SQUARE", "SAW", "RANDOM"}), 84);
+    place(fader(id::lfo2Vco, "VCO"), kFader);
+    place(fader(id::lfo2Vcf, "VCF"), kFader);
+    place(fader(id::lfo2Pw, "PULSE\nWIDTH"), kFader);
+    endSection();
+    beginSection("NOISE");
+    place(toggle(id::noiseVariation, "VARIATION"), kButton + 10);
+    endSection(rest());
+
+    // ---- 5: more of the filter
+    beginRow(layers_[5], layers_[5].sections, 0, kLowerBody);
+    beginSection("FILTER FM");
+    place(toggle(id::fmPulse, "PULSE"), kButton);
+    place(toggle(id::fmSaw, "SAW"), kButton);
+    place(toggle(id::fmSub, "SUB OSC"), kButton);
+    place(toggle(id::fmNoise, "NOISE"), kButton);
+    place(fader(id::fmAmount, "AMOUNT"), kFader + 8);
+    endSection();
+    beginSection("SLOPE");
+    place(toggle(id::filter12, "12 dB"), kButton);
+    endSection();
+    beginSection("HIGH PASS");
+    place(fader(id::highPass, "FREQ"), kFader + 30);
+    endSection();
+    beginSection("FILTER ENVELOPE");
+    place(toggle(id::filterEnv, "OWN ENV"), kButton);
+    place(toggle(id::envFull, "FULL RANGE"), kButton + 10);
+    place(fader(id::filterAttack, "A"), kFader);
+    place(fader(id::filterDecay, "D"), kFader);
+    place(fader(id::filterSustain, "S"), kFader);
+    place(fader(id::filterRelease, "R"), kFader);
+    endSection(rest());
+
+    // ---- 6: behind the voice
+    beginRow(layers_[6], layers_[6].sections, 0, kLowerBody);
+    beginSection("DRIVE");
+    place(knob(id::drive, "DRIVE"), kKnob + 10);
+    endSection();
+    beginSection("DOUBLING");
+    place(knob(id::doubling, "DOUBLING"), kKnob + 10);
+    endSection();
+    beginSection("CHORUS");
+    place(slide(id::chorus, "MODE", {"OFF", "I", "II", "I+II"}), 80);
+    endSection();
+    beginSection("DELAY");
+    place(knob(id::delayTime, "TIME"), kKnob);
+    place(slide(id::delaySync, "SYNC", {"OFF", "1/4", "1/8.", "1/8", "1/8T", "1/16"}), 70);
+    place(knob(id::delayFeedback, "FEEDBACK"), kKnob);
+    place(knob(id::delayMix, "MIX"), kKnob);
+    endSection(rest());
+}
+
+void DonaldSH1010Editor::showLayer(int index) {
+    index = juce::jlimit(0, kLayers - 1, index);
+    processor_.editorLayer.store(index);
+    for (int i = 0; i < kLayers; ++i) {
+        layers_[static_cast<size_t>(i)].setVisible(i == index);
+        layerButtons_[static_cast<size_t>(i)].setToggleState(i == index, juce::dontSendNotification);
+    }
 }
 
 void DonaldSH1010Editor::chooseTuning() {
@@ -455,22 +470,11 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.fillRect(kMargin, 14, 6, 20);
     g.setColour(colour::ink);
     g.setFont(panelFont(22.0f, true));
-    g.drawText("DONALD SH-1010", kMargin + 14, 10, 300, 28, juce::Justification::centredLeft);
-    g.setFont(panelFont(12.0f, true));
-    g.drawText("MONOPHONIC SYNTHESIZER", getWidth() - kMargin - 190, 10, 190, 28, juce::Justification::centredRight);
+    g.drawText("DONALD SH-1010", kMargin + 14, 10, 230, 28, juce::Justification::centredLeft);
     g.setFont(panelFont(11.5f, true));
-    for (const auto& [area, text] : stripLabels_) g.drawText(text, area, juce::Justification::centredLeft);
+    for (const auto& [area, text] : titleLabels_) g.drawText(text, area, juce::Justification::centredLeft);
 
-    for (const auto& section : sections_) {
-        g.setColour(colour::panelDark);
-        g.fillRoundedRectangle(section.bounds.toFloat(), 3.0f);
-        g.setColour(colour::header);
-        g.fillRoundedRectangle(section.bounds.withHeight(kHeader).toFloat(), 3.0f);
-        g.setColour(colour::legend);
-        g.setFont(panelFont(12.5f, true));
-        g.drawText(section.title, section.bounds.withHeight(kHeader).reduced(8, 0), juce::Justification::centredLeft);
-    }
-
+    drawSections(g, sections_);
     drawLamp(g, clockLampArea_, clockLamp_);
     drawLamp(g, gateLampArea_, gateLamp_);
 
@@ -479,10 +483,6 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.drawText(juce::String(steps_) + " / " + juce::String(sh1010::Cpu::kMaxSteps) + " STEPS", stepsArea_, juce::Justification::centred);
     const juce::String shift = keyShift_ == 0 ? juce::String("KEY OF C") : "KEY " + juce::String(keyShift_ > 0 ? "+" : "") + juce::String(keyShift_);
     g.drawText(shift, keyShiftArea_, juce::Justification::centred);
-
-    g.setFont(panelFont(11.0f, true));
-    g.drawText("SOURCE (EXT CLK IN)", clockSource_.getBounds().translated(0, -18).withHeight(16), juce::Justification::centredLeft);
-    g.drawText("STEP", clockDivision_.getBounds().translated(0, -18).withHeight(16), juce::Justification::centredLeft);
 }
 
 void DonaldSH1010Editor::timerCallback() {

@@ -88,6 +88,9 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     int sequenceLength() const noexcept { return sequenceLength_.load(std::memory_order_relaxed); }
     int keyShift() const noexcept { return keyShift_.load(std::memory_order_relaxed); }
 
+    // The layer the editor showed last (not saved with the state).
+    std::atomic<int> editorLayer{0};
+
     // ---- For tests ---------------------------------------------------------
     sh1010::Synth& engine() noexcept { return synth_; }
     // What the timer does: the LOAD lamp goes out when the memory is full.

@@ -44,7 +44,23 @@ class PanelLook final : public juce::LookAndFeel_V4 {
 class PanelSlider final : public juce::Component {
   public:
     enum class Kind { Fader, Knob };
-    PanelSlider(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption, Kind kind = Kind::Fader);
+    // showValue: the parameter's value in words under the caption (for stepped knobs).
+    PanelSlider(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption, Kind kind = Kind::Fader,
+                bool showValue = false);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+
+  private:
+    juce::Slider slider_;
+    juce::String caption_;
+    bool showValue_;
+    juce::AudioProcessorValueTreeState::SliderAttachment attachment_;
+};
+
+// A number with buttons to step it, and its caption underneath.
+class NumberBox final : public juce::Component {
+  public:
+    NumberBox(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption);
     void resized() override;
     void paint(juce::Graphics&) override;
 

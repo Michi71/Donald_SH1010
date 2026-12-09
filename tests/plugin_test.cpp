@@ -148,7 +148,7 @@ TEST_CASE("the editor opens with every control in place", "[plugin]") {
 }
 
 // SH1010_SNAPSHOT=/path/ui.png ./Builds/Tests "[.snapshot]" writes a picture
-// of the editor.
+// of the editor; SH1010_LAYER=0..6 picks the layer of its lower zone.
 TEST_CASE("editor snapshot", "[.snapshot]") {
     DonaldSH1010Processor p;
     { // some steps for the step editor to show
@@ -163,6 +163,7 @@ TEST_CASE("editor snapshot", "[.snapshot]") {
         sequence.steps[7].velocity = 60;
         p.setSequence(sequence);
     }
+    p.editorLayer.store(juce::SystemStats::getEnvironmentVariable("SH1010_LAYER", "0").getIntValue()); // which layer to show
     std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
     REQUIRE(editor != nullptr);
     const juce::File file(juce::SystemStats::getEnvironmentVariable("SH1010_SNAPSHOT", "/tmp/sh1010_editor.png"));

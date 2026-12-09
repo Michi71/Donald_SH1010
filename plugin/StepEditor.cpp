@@ -28,8 +28,8 @@ StepEditor::StepEditor(DonaldSH1010Processor& processor) : processor_(processor)
     for (auto* button : {&shorter_, &longer_, &previous_, &next_, &clear_}) addAndMakeVisible(*button);
     shorter_.setTooltip("One step less");
     longer_.setTooltip("One step more: a copy of the last");
-    previous_.setTooltip("The 32 steps before");
-    next_.setTooltip("The next 32 steps");
+    previous_.setTooltip("The page before");
+    next_.setTooltip("The next page");
     clear_.setTooltip("Empties the sequencer");
     shorter_.onClick = [this] { setLength(sequence_.length - 1); };
     longer_.onClick = [this] { setLength(sequence_.length + 1); };
@@ -73,7 +73,7 @@ void StepEditor::commit() {
 }
 
 void StepEditor::setPage(int page) {
-    page_ = juce::jlimit(0, (kMaxSteps - 1) / kStepsPerPage, page);
+    page_ = juce::jlimit(0, (kMaxSteps - 1) / perPage(), page);
     repaint();
 }
 
@@ -116,7 +116,7 @@ void StepEditor::setVelocity(int index, int velocity) {
 }
 
 juce::Rectangle<int> StepEditor::cell(int column) const {
-    const float width = static_cast<float>(getWidth() - kLegendWidth - 4) / static_cast<float>(kStepsPerPage);
+    const float width = static_cast<float>(getWidth() - kLegendWidth - 4) / static_cast<float>(perPage());
     const int left = kLegendWidth + juce::roundToInt(static_cast<float>(column) * width);
     const int right = kLegendWidth + juce::roundToInt(static_cast<float>(column + 1) * width);
     return {left, 4, right - left - 2, getHeight() - 8};
@@ -140,9 +140,9 @@ juce::Rectangle<int> StepEditor::zoneArea(int column, Zone zone) const {
 
 StepEditor::Zone StepEditor::zoneAt(juce::Point<int> point, int& step) const {
     step = -1;
-    for (int column = 0; column < kStepsPerPage; ++column) {
+    for (int column = 0; column < perPage(); ++column) {
         if (!cell(column).contains(point)) continue;
-        step = page_ * kStepsPerPage + column;
+        step = page_ * perPage() + column;
         for (const Zone zone : {Zone::Note, Zone::Rest, Zone::Tie, Zone::Slide, Zone::Gate, Zone::Velocity})
             if (zoneArea(column, zone).contains(point)) return zone;
         return Zone::None;
@@ -177,7 +177,7 @@ void StepEditor::mouseDown(const juce::MouseEvent& event) {
 
 void StepEditor::mouseDrag(const juce::MouseEvent& event) {
     if (dragStep_ < 0) return;
-    const int column = dragStep_ - page_ * kStepsPerPage;
+    const int column = dragStep_ - page_ * perPage();
     if (dragZone_ == Zone::Note) {
         setNote(dragStep_, dragStart_ - event.getDistanceFromDragStartY() / 5);
     } else if (dragZone_ == Zone::Gate || dragZone_ == Zone::Velocity) {
@@ -209,15 +209,15 @@ void StepEditor::paint(juce::Graphics& g) {
     g.setColour(colour::legend);
     g.setFont(panelFont(11.5f, true));
     g.drawText("STEPS  " + juce::String(sequence_.length), 8, 6, 130, 18, juce::Justification::centredLeft);
-    const int first = page_ * kStepsPerPage + 1;
-    g.drawText(juce::String(first) + " - " + juce::String(juce::jmin(kMaxSteps, first + kStepsPerPage - 1)), 74, 86, 66, 22,
+    const int first = page_ * perPage() + 1;
+    g.drawText(juce::String(first) + " - " + juce::String(juce::jmin(kMaxSteps, first + perPage() - 1)), 74, 86, 66, 22,
                juce::Justification::centredLeft);
     g.setFont(panelFont(9.5f));
     g.drawText("R rest  T tie  S slide", 8, 56, 132, 12, juce::Justification::centredLeft);
     g.drawText("bars: gate, velocity", 8, 68, 132, 12, juce::Justification::centredLeft);
 
-    for (int column = 0; column < kStepsPerPage; ++column) {
-        const int index = page_ * kStepsPerPage + column;
+    for (int column = 0; column < perPage(); ++column) {
+        const int index = page_ * perPage() + column;
         if (index >= kMaxSteps) break;
         const auto area = cell(column);
         const bool used = index < sequence_.length;

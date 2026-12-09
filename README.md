@@ -63,7 +63,16 @@ The panel has one control per control of the instrument. On top of that:
 
 ## Beyond the SH-101
 
-The strip under the name plate holds what Roland's SH-01A adds to the
+The panel shows the SH-101's sections and controllers. Underneath, a row
+of buttons brings up one layer at a time: **KEYBOARD**, **SEQUENCER**
+(clock and step editor), **VOICE**, **DYNAMICS**, **MODULATION**,
+**FILTER** and **EFFECTS**. The layers hold everything that goes beyond
+the SH-101, with the same faders, knobs, slide switches and lamp buttons
+as the panel; the memory, the tuning and the file import sit in the title
+bar. The controls named below are spread over the layers by what they act
+on, not by where they come from.
+
+The first group is what Roland's SH-01A adds to the
 SH-101. With everything there at its default the plugin is the monophonic
 instrument described above.
 
@@ -91,7 +100,7 @@ The SH-01A's documents name these functions but give no figures: the
 advanced LFO's top rate, the unison's detune, the velocity curves and the
 character of the noise variation are chosen (see `calibration.h`).
 
-The second row of the strip holds what Softube's Model 82 adds; at their
+The second group is what Softube's Model 82 adds; at their
 defaults none of it changes the sound.
 
 - **LFO SYNC:** one cycle of the LFO in four bars down to a sixteenth of the
@@ -114,7 +123,7 @@ The Model 82's manual gives no figures either: the reach of velocity and
 aftertouch into the filter, the drive's curve and the doubling's delay are
 chosen (see `calibration.h`).
 
-The third row holds what was taken from the TAL BassLine 101; switched off,
+The third group was taken from the TAL BassLine 101; switched off,
 none of it changes the sound.
 
 - **FILTER FM:** the pulse, the saw, the sub oscillator or the noise
@@ -130,7 +139,7 @@ none of it changes the sound.
 - **VEL > ENV:** the key velocity deepens the filter's envelope, by up to
   9.5 octaves; it adds to the ENV slider and works with it at zero too.
 
-The fourth row goes beyond all three: the plugin is meant as a continuation
+The fourth group goes beyond all three: the plugin is meant as a continuation
 of the SH-101, not only as its copy. At their defaults these, too, leave
 everything as it was.
 
@@ -139,11 +148,11 @@ everything as it was.
 - **UNISON / DETUNE:** two to eight voices in the unison stack, and how far
   they are spread: 11 cents each way in the middle, 22 at the top.
 - **ARP / OCT:** the arpeggio's order, with **RANDOM** and **AS PLAYED**
-  beside the three buttons of the panel, over one to four octaves.
+  beside the SH-101's three, over one to four octaves.
 - **SHUFFLE:** every second step of arpeggio and sequencer comes late, by
   up to half a step.
 - **TEMPO:** arpeggio and sequencer run at a tempo of their own, 40 to 240
-  BPM, with the note value of **STEP** in the clock section. In the SH-101
+  BPM, with the note value of **STEP** beside it. In the SH-101
   the LFO is their clock, which ties the modulation to the tempo and leaves
   only a small part of the RATE slider for usable tempos; that way is still
   there as **SOURCE: LFO**, and **Host tempo** follows the host. A new
@@ -151,7 +160,7 @@ everything as it was.
 - **GATE:** how long a sequencer step sounds: half the step at 5 as in
   the SH-101, running into the next at the top.
 
-The fifth and sixth row hold more to shape the sound with; again nothing of
+A fifth group holds more to shape the sound with; again nothing of
 it is heard until it is switched in or turned up.
 
 - **FILTER ENV / A D S R:** the VCF follows an envelope of its own; the
@@ -178,8 +187,8 @@ it is heard until it is switched in or turned up.
 All figures of these additions are chosen (see `calibration.h` and
 `effects.h`).
 
-The **step editor** above the keyboard shows the sequencer's steps, 32 to
-a page, and lets them be changed while the sequence plays on; the SH-101's
+The **step editor** of the SEQUENCER layer shows the sequencer's steps, 24
+to a page, and lets them be changed while the sequence plays on; the SH-101's
 way of playing the steps in with LOAD works as before and fills the same
 steps.
 

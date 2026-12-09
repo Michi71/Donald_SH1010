@@ -97,10 +97,11 @@ void PanelLook::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int
 
 // ---- PanelSlider --------------------------------------------------------------
 
-PanelSlider::PanelSlider(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption, Kind kind)
+PanelSlider::PanelSlider(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption, Kind kind, bool showValue)
     : slider_(kind == Kind::Fader ? juce::Slider::LinearVertical : juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox),
-      caption_(caption), attachment_(state, paramId, slider_) {
+      caption_(caption), showValue_(showValue), attachment_(state, paramId, slider_) {
     slider_.setPopupDisplayEnabled(true, false, nullptr);
+    if (showValue_) slider_.onValueChange = [this] { repaint(); };
     if (const auto* parameter = state.getParameter(paramId)) slider_.setDoubleClickReturnValue(true, parameter->convertFrom0to1(parameter->getDefaultValue()));
     addAndMakeVisible(slider_);
 }
@@ -111,7 +112,29 @@ void PanelSlider::resized() {
     slider_.setBounds(slider_.isRotary() ? area : area.reduced(0, 10));
 }
 
-void PanelSlider::paint(juce::Graphics& g) { drawCaption(g, caption_, getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 12)); }
+void PanelSlider::paint(juce::Graphics& g) {
+    const juce::String text = showValue_ ? caption_ + "\n" + slider_.getTextFromValue(slider_.getValue()).toUpperCase() : caption_;
+    drawCaption(g, text, getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 12));
+}
+
+// ---- NumberBox ----------------------------------------------------------------
+
+NumberBox::NumberBox(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption)
+    : slider_(juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft), caption_(caption), attachment_(state, paramId, slider_) {
+    slider_.setColour(juce::Slider::textBoxTextColourId, colour::legend);
+    slider_.setColour(juce::Slider::textBoxBackgroundColourId, colour::header);
+    slider_.setColour(juce::Slider::textBoxOutlineColourId, colour::ink);
+    addAndMakeVisible(slider_);
+}
+
+void NumberBox::resized() {
+    auto area = getLocalBounds();
+    area.removeFromBottom(static_cast<int>(kCaptionHeight) + 12);
+    slider_.setTextBoxStyle(juce::Slider::TextBoxLeft, false, getWidth() - 30, 26);
+    slider_.setBounds(area.withSizeKeepingCentre(getWidth(), 26));
+}
+
+void NumberBox::paint(juce::Graphics& g) { drawCaption(g, caption_, getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 12)); }
 
 // ---- SlideSwitch --------------------------------------------------------------
 

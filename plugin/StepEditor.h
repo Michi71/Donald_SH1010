@@ -8,12 +8,13 @@
 
 namespace sh1010plug {
 
-// The sequencer's steps laid out for editing, 32 to a page: the note of each
+// The sequencer's steps laid out for editing, 24 or 32 to a page: the note of each
 // step (drag up and down), rest, tie and slide, its gate length and its
 // velocity. Not in the SH-101, where the steps can only be played in.
 class StepEditor final : public juce::Component, private juce::Timer {
   public:
-    static constexpr int kStepsPerPage = 32;
+    // Steps to a page: 32 over the full width, 24 when it shares the row.
+    int perPage() const noexcept { return getWidth() >= 1200 ? 32 : 24; }
     static constexpr int kHeight = 124;
 
     explicit StepEditor(DonaldSH1010Processor&);
