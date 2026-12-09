@@ -6,7 +6,8 @@
 // "Specified" values come from the service notes (first edition, Nov. 1st
 // 1982) and the owner's manual. "Schematic" values follow from the parts of
 // the circuit diagram (the corrected one of the Open Music Labs wiki).
-// "Chosen" values are given by neither: they are placeholders set by
+// "Measured on Softube's Model 82" values are what another model of the
+// instrument does. "Chosen" values are given by none: they are placeholders set by
 // reasoning about the circuit and are meant to be replaced by measurements of
 // a real unit.
 #pragma once
@@ -70,12 +71,11 @@ inline constexpr double kReleaseSeriesOhms = 150.0;
 // output swings (supply less 1.5 V against two thirds of the supply). The
 // sub oscillator is the 4013's output, a swing of the full supply, which
 // reaches its slider through 47k (R181, R182) and so arrives at 100k/147k
-// of it. The level the noise arrives with is not known; it is set level
-// with the saw.
+// of it. The level the noise arrives with is not known from the diagram
+// (see the Model 82 section below).
 inline constexpr float kPulseLevel = 0.77f;
 inline constexpr float kSawLevel = 1.0f;
 inline constexpr float kSubLevel = 0.68f;
-inline constexpr float kNoiseLevel = 1.0f;
 
 // The filter's control voltage is summed by IC18b (feedback R192 33k): FREQ
 // through R186 200k from a slider across the 15 V supply, ENV through R189
@@ -99,28 +99,37 @@ inline constexpr double kVcfModLoad = 1.0;
 // rounded specification this is good to about two octaves.
 inline constexpr float kVcfEnvOctaves = 12.5f;
 
+// ---- Measured on Softube's Model 82 ----------------------------------------
+// What the documents do not give, taken from another model of the instrument
+// (version 2.6.48, rendered offline) rather than guessed. These are that
+// model's figures, not measurements of an SH-101.
+
+// The LFO reaches the VCO and the VCF through 100k each; the depths stand for
+// its amplitude. They are given for the triangle; the square wave is smaller
+// and the random voltage a little larger.
+// Depth of the MOD slider of the VCO at its top, in semitones each way.
+inline constexpr float kVcoModSemis = 26.5f;
+// Depth of the MOD slider of the VCF at its top, in octaves each way.
+inline constexpr float kVcfModOctaves = 5.3f;
+inline constexpr float kLfoSquareLevel = 0.75f;
+inline constexpr float kLfoRandomLevel = 1.08f;
+// Bender to VCF with the sensitivity slider at its top, in octaves each way.
+inline constexpr float kBendVcfOctaves = 1.0f;
+// LFO MOD (bender lever pushed away): depth at the knob's top; the knob
+// works in proportion.
+inline constexpr float kLeverVcoSemis = 10.75f;
+inline constexpr float kLeverVcfOctaves = 0.97f;
+// The noise at the top of its slider against the saw at the top of its own
+// (effective values): it drives the filter's input well into saturation.
+inline constexpr float kNoiseLevel = 4.5f;
+// Pulse width at the top of the slider (the specification says "50% ~ 0%").
+inline constexpr float kMinPulseWidth = 0.007f;
+
 // ---- Chosen ---------------------------------------------------------------
 
 // Concert pitch. The adjustment procedure tunes A to 442 Hz; the plugin uses
 // today's 440 Hz and leaves the rest to the TUNE knob.
 inline constexpr double kA4Hz = 440.0;
-
-// The LFO reaches the VCO through 100k into the 1 V/octave summing point and
-// the VCF likewise; the depths below stand for the LFO's amplitude, which the
-// diagram does not give.
-// Depth of the MOD slider of the VCO at its top, in semitones each way.
-inline constexpr float kVcoModSemis = 12.0f;
-// Depth of the MOD slider of the VCF at its top, in octaves each way.
-inline constexpr float kVcfModOctaves = 5.0f;
-// Bender to VCF with the sensitivity slider at its top, in octaves each way.
-inline constexpr float kBendVcfOctaves = 4.0f;
-// LFO MOD (bender lever pushed away): depth at the knob's top.
-inline constexpr float kLeverVcoSemis = 3.0f;
-inline constexpr float kLeverVcfOctaves = 2.0f;
-
-// Pulse width at the top of the slider (the specification says "50% ~ 0%";
-// a pulse of zero width would be silent, so the model stops short of it).
-inline constexpr float kMinPulseWidth = 0.05f;
 
 // The attack charges the capacitor towards a voltage above the peak. With
 // the 4.7 s time constant above, the specified 4 s to the peak put that

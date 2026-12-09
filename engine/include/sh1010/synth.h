@@ -395,7 +395,7 @@ class Synth {
         vcfEnvOct_ = static_cast<float>(cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad)) * cal::kVcfEnvOctaves;
         // The lever closes a switch in the instrument: half way counts as pushed.
         const float pushed = panel.leverSwitch ? (modLever_ >= 0.5f ? 1.0f : 0.0f) : modLever_;
-        const float lever = pushed * panel.lfoMod * panel.lfoMod;
+        const float lever = pushed * panel.lfoMod;
         leverVcoSemis_ = lever * cal::kLeverVcoSemis;
         leverVcfOct_ = lever * cal::kLeverVcfOctaves;
         bendVcfOct_ = bender_ * panel.bendVcf * cal::kBendVcfOctaves;
@@ -502,8 +502,8 @@ class Synth {
         float mod = triangle;
         switch (panel.lfoWave) {
         case LfoWave::Triangle: break;
-        case LfoWave::Square: mod = phase < 0.5f ? 1.0f : -1.0f; break;
-        case LfoWave::Random: mod = static_cast<float>(cpu_.random()) * (2.0f / 63.0f) - 1.0f; break;
+        case LfoWave::Square: mod = phase < 0.5f ? cal::kLfoSquareLevel : -cal::kLfoSquareLevel; break;
+        case LfoWave::Random: mod = (static_cast<float>(cpu_.random()) * (2.0f / 63.0f) - 1.0f) * cal::kLfoRandomLevel; break;
         case LfoWave::Noise: mod = hiss; break;
         case LfoWave::Saw: mod = 2.0f * phase - 1.0f; break;
         case LfoWave::ReverseSaw: mod = 1.0f - 2.0f * phase; break;

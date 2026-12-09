@@ -143,11 +143,18 @@ service notes, schematic, ROM dump) are not part of the repository.
   control inputs and the way their sliders are loaded; from that scale and
   the envelope's peak (inferred from the attack time, good to about two
   octaves) the envelope's sweep of the cutoff.
-- **Chosen, to be measured on a real unit:** the modulation depths of VCO and
-  VCF (the LFO's amplitude), the bender's reach into the VCF, the level of
-  the noise, the output level, the taper of the portamento pot, the amount of
-  resonance and the saturation of the filter. Neither the service notes nor
-  any measurement found in public gives these.
+- **Measured on Softube's Model 82** (version 2.6.48, rendered offline with
+  a small host): the modulation depths of VCO and VCF, the sizes of the LFO's
+  square wave and random voltage against its triangle, the bender's reach
+  into the VCF, the depth and the proportional knob of LFO MOD, the level of
+  the noise and the narrowest pulse. These are that model's figures, not
+  measurements of an SH-101; they replace guesses.
+- **Chosen, to be measured on a real unit:** the output level, the taper of
+  the portamento pot, the amount of resonance and the saturation of the
+  filter. Neither the service notes nor any measurement found in public
+  gives these. Where the Model 82 differs from what the diagram and the
+  specification give (levels of pulse and sub oscillator, envelope times,
+  LFO range, cutoff scale, envelope sweep), the plugin keeps the latter.
 - **The ROM dump** of the processor that was available holds only the first
   176 bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as
   the low byte of the address. The processor is therefore a behavioural model
