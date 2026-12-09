@@ -58,9 +58,9 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 36);
+    CHECK(ids.size() == 47);
 
-    setChoice(p, sh1010plug::id::vcoRange, 3);
+    setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
     setChoice(p, sh1010plug::id::gateTrig, 2);
     sh1010::Panel panel;
@@ -167,10 +167,9 @@ TEST_CASE("a patch file of the SH-01A sets the panel", "[plugin][patch]") {
                               "VcfResonance\t= 0\nVcfEnvDepth\t= 0\nVcfModDepth\t= 0\nVcfKeyFollow\t= 0\n"
                               "VcaEnvMode\t= 1\nEnvTrgMode\t= 1\nEnvAttack\t= 0\nEnvDecay\t= 204\nEnvSustain\t= 0\n"
                               "EnvRelease\t= 0\nAsgnMode\t= 2\nBendDepthVco\t= 20\nBendDepthVcf\t= 0\nModDepth\t= 39\n"
-                              "PortamentoMode\t= 1\nPortamentoTime\t= 73\nNoiseMode\t= 0\nAsgnChord 2\t= SW=0,SHIFT=0\n";
+                              "PortamentoMode\t= 1\nPortamentoTime\t= 73\nNoiseMode\t= 0\nAsgnChord 2\t= SW=1,SHIFT=-5\n";
     const auto patch = sh1010plug::parseSh01aPatch(text);
     REQUIRE(patch.valid());
-    CHECK(patch.notes.size() == 1); // polyphony does not carry over
 
     DonaldSH1010Processor processor;
     sh1010plug::applyPatch(patch, processor.apvts);
@@ -180,14 +179,102 @@ TEST_CASE("a patch file of the SH-01A sets the panel", "[plugin][patch]") {
     CHECK(value(sh1010plug::id::envD) == Catch::Approx(0.8f));
     CHECK(value(sh1010plug::id::mixSub) == Catch::Approx(0.4f));
     CHECK(choice(processor, sh1010plug::id::lfoWave) == 1);   // square
-    CHECK(choice(processor, sh1010plug::id::vcoRange) == 0);  // 32' is 16' ...
-    CHECK(choice(processor, sh1010plug::id::transpose) == 0); // ... with the transpose switch at L
+    CHECK(choice(processor, sh1010plug::id::vcoRange) == 1);   // 32'
+    CHECK(choice(processor, sh1010plug::id::assignMode) == 2); // poly
     CHECK(choice(processor, sh1010plug::id::pwmMode) == 2);   // LFO
     CHECK(choice(processor, sh1010plug::id::subMode) == 0);   // 1 oct down
     CHECK(choice(processor, sh1010plug::id::vcaMode) == 0);   // ENV
     CHECK(choice(processor, sh1010plug::id::gateTrig) == 1);  // GATE
     CHECK(choice(processor, sh1010plug::id::portaMode) == 2); // AUTO
+    CHECK(value(sh1010plug::id::chord2) == 1.0f);
+    CHECK(value(sh1010plug::id::chordShift2) == -5.0f);
 
-    CHECK_FALSE(sh1010plug::parseSh01aPatch("END_STEP\t= 63\nSCALE\t= 2\nSTEP 1\t= REST=0 TIE=0 NOTE=38:96\n").valid());
+    // A pattern file is no patch, and the other way round.
+    const juce::String steps = "END_STEP\t= 2\nSCALE\t= 2\nSTEP 1\t= REST=0 TIE=0 NOTE=38:96\nSTEP 2\t= REST=1 TIE=0\n"
+                               "STEP 3\t= REST=0 TIE=1 NOTE=50:96\nSTEP 4\t= REST=0 TIE=0 NOTE=60:96\n";
+    CHECK_FALSE(sh1010plug::parseSh01aPatch(steps).valid());
+    CHECK_FALSE(sh1010plug::parseSh01aPattern(text).valid());
+    const auto pattern = sh1010plug::parseSh01aPattern(steps);
+    REQUIRE(pattern.steps.size() == 3); // END_STEP counts from 0
+    CHECK(pattern.steps[0].note == 38);
+    CHECK(pattern.steps[1].rest);
+    CHECK(pattern.steps[2].tie);
+    CHECK(pattern.steps[2].note == 50);
     CHECK_FALSE(sh1010plug::parseSh01aPatch("not a patch").valid());
+}
+
+TEST_CASE("the memory keeps 64 patches and patterns and travels with the state", "[plugin][memory]") {
+    juce::MemoryBlock saved;
+    {
+        DonaldSH1010Processor a;
+        CHECK(a.getNumPrograms() == 64);
+        CHECK(a.getProgramName(9) == "2-2");
+        setChoice(a, sh1010plug::id::assignMode, 3);
+        setChoice(a, sh1010plug::id::lfoWave, 4);
+        a.writePatch(9);
+        a.selectPatch(0); // an untouched slot: the defaults
+        CHECK(choice(a, sh1010plug::id::assignMode) == 0);
+        CHECK(choice(a, sh1010plug::id::lfoWave) == 0);
+
+        DonaldSH1010Processor::Sequence sequence;
+        sequence.length = 2;
+        sequence.steps[0] = {62, false, false};
+        sequence.steps[1] = {65, false, true};
+        a.setSequence(sequence);
+        a.writePattern(3);
+        a.getStateInformation(saved);
+    }
+    DonaldSH1010Processor b;
+    b.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    b.setCurrentProgram(9);
+    CHECK(b.getCurrentProgram() == 9);
+    CHECK(choice(b, sh1010plug::id::assignMode) == 3);
+    CHECK(choice(b, sh1010plug::id::lfoWave) == 4);
+    b.setSequence({});
+    b.selectPattern(3);
+    b.prepareToPlay(48000.0, 256);
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer midi;
+    b.processBlock(buffer, midi);
+    CHECK(b.engine().cpu().sequenceLength() == 2);
+    CHECK(b.engine().cpu().step(1).note == 65);
+    CHECK(b.engine().cpu().step(1).tie);
+}
+
+TEST_CASE("program changes and controllers move the panel", "[plugin][midi]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 256);
+    setChoice(p, sh1010plug::id::subMode, 2);
+    p.writePatch(5);
+    setChoice(p, sh1010plug::id::subMode, 0);
+
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::programChange(1, 5), 0);
+    midi.addEvent(juce::MidiMessage::controllerEvent(1, 74, 127), 0); // VCF cutoff
+    midi.addEvent(juce::MidiMessage::controllerEvent(1, 80, 127), 0); // assign mode: the last of four
+    midi.addEvent(juce::MidiMessage::controllerEvent(1, 71, 64), 0);  // VCF resonance
+    p.processBlock(buffer, midi);
+    p.applyMidiControls(); // what the timer does
+    CHECK(p.getCurrentProgram() == 5);
+    CHECK(choice(p, sh1010plug::id::subMode) == 2);
+    CHECK(p.apvts.getRawParameterValue(sh1010plug::id::vcfFreq)->load() == Catch::Approx(1.0f));
+    CHECK(p.apvts.getRawParameterValue(sh1010plug::id::vcfRes)->load() == Catch::Approx(64.0f / 127.0f));
+    CHECK(choice(p, sh1010plug::id::assignMode) == 3);
+}
+
+TEST_CASE("a state from before the lower ranges keeps its octave", "[plugin][state]") {
+    DonaldSH1010Processor a;
+    setChoice(a, sh1010plug::id::vcoRange, 1);
+    juce::MemoryBlock saved;
+    a.getStateInformation(saved);
+    // Take the version mark away, as a state of the first version has none.
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    REQUIRE(xml != nullptr);
+    xml->removeAttribute("stateVersion");
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary(*xml, old);
+    DonaldSH1010Processor b;
+    b.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+    CHECK(choice(b, sh1010plug::id::vcoRange) == 3); // what was 8' is 8'
 }

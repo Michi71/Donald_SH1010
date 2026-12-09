@@ -36,10 +36,11 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 10.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // The 64 patches of the memory are the host's programs.
+    int getNumPrograms() override { return kMemorySlots; }
+    int getCurrentProgram() override { return currentPatch(); }
+    void setCurrentProgram(int index) override { selectPatch(index); }
+    const juce::String getProgramName(int index) override { return slotName(index); }
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destData) override;
@@ -47,6 +48,25 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
 
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState; // the editor's keyboard plays through it
+
+    // ---- Patch and pattern memory (as the SH-01A: 8 banks of 8) ------------
+    // Called on the message thread. A patch holds the sound's parameters
+    // (sh1010plug::kPatchParameters), a pattern the sequencer's steps.
+    static constexpr int kMemorySlots = 64;
+    struct Sequence {
+        std::array<sh1010::Cpu::Step, sh1010::Cpu::kMaxSteps> steps{};
+        int length = 0;
+        int keyShift = 0;
+    };
+    static juce::String slotName(int index) { return juce::String(index / 8 + 1) + "-" + juce::String(index % 8 + 1); }
+    int currentPatch() const noexcept { return currentPatch_.load(std::memory_order_relaxed); }
+    int currentPattern() const noexcept { return currentPattern_.load(std::memory_order_relaxed); }
+    void selectPatch(int index);   // sets the panel from the slot
+    void writePatch(int index);    // stores the panel in the slot
+    void selectPattern(int index); // loads the slot into the sequencer
+    void writePattern(int index);  // stores the sequencer's steps in the slot
+    // Puts a sequence into the sequencer (a pattern read from a file).
+    void setSequence(const Sequence& sequence);
 
     // ---- For the panel's lamps -------------------------------------------
     bool gateLamp() const noexcept { return gate_.load(std::memory_order_relaxed); }
@@ -59,15 +79,24 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     // What the timer does: the LOAD lamp goes out when the memory is full.
     void syncSequencerButton();
 
+    // What the timer does with the controllers and program changes that
+    // came in over MIDI: they move the panel on the message thread.
+    void applyMidiControls();
+
   private:
-    struct Sequence {
-        std::array<sh1010::Cpu::Step, sh1010::Cpu::kMaxSteps> steps{};
-        int length = 0;
-        int keyShift = 0;
+    using PatchValues = std::array<float, static_cast<size_t>(sh1010plug::kPatchParameterCount)>;
+    struct ControlChange {
+        uint8_t number, value;
     };
 
-    void timerCallback() override { syncSequencerButton(); }
+    void timerCallback() override {
+        syncSequencerButton();
+        applyMidiControls();
+    }
     void handleMidi(const juce::MidiMessage& message);
+    PatchValues panelValues() const;
+    static juce::String encodeSteps(const Sequence& sequence);
+    static Sequence decodeSteps(const juce::String& steps);
 
     sh1010::Synth synth_;
     sh1010plug::PanelReader reader_;
@@ -76,6 +105,16 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     Sequence sequenceMirror_;         // what getStateInformation saves
     Sequence pendingSequence_;        // what setStateInformation brought
     bool sequencePending_ = false;    // both guarded by sequenceLock_
+
+    juce::CriticalSection memoryLock_; // the two memories
+    std::array<PatchValues, kMemorySlots> patches_{};
+    std::array<Sequence, kMemorySlots> patterns_{};
+    std::atomic<int> currentPatch_{0}, currentPattern_{0};
+
+    // From the audio thread to the timer
+    juce::AbstractFifo controlFifo_{256};
+    std::array<ControlChange, 256> controls_{};
+    std::atomic<int> pendingProgram_{-1};
 
     std::atomic<bool> gate_{false}, clock_{false}, loadEnded_{false};
     std::atomic<int> sequenceLength_{0}, keyShift_{0};

@@ -38,6 +38,12 @@ double frequency(const std::vector<float>& x) {
     return count > 1 ? (count - 1) * kRate / static_cast<double>(last - first) : 0.0;
 }
 
+float rms(const std::vector<float>& x) {
+    double sum = 0.0;
+    for (const float v : x) sum += static_cast<double>(v) * v;
+    return static_cast<float>(std::sqrt(sum / static_cast<double>(x.size())));
+}
+
 float peak(const std::vector<float>& x) {
     float value = 0.0f;
     for (const float sample : x) value = std::max(value, std::abs(sample));
@@ -305,5 +311,145 @@ TEST_CASE("the output stays finite and within bounds with everything turned up",
         for (const float sample : out) REQUIRE(std::isfinite(sample));
         CHECK(peak(out) < 2.0f);
         CHECK(peak(out) > 0.05f);
+    }
+}
+
+// ---- Beyond the SH-101: what follows Roland's SH-01A --------------------------
+
+TEST_CASE("the two lowest ranges reach down to 64'", "[voice][sh01a]") {
+    auto synth = plainSynth();
+    synth.panel.range = Range::Feet64;
+    synth.noteOn(84); // the top C: 1046.5 Hz at 8', three octaves lower at 64'
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 1.0)) == Approx(130.81).epsilon(0.005));
+}
+
+TEST_CASE("the advanced LFO runs into the audio range", "[voice][sh01a]") {
+    auto synth = plainSynth();
+    synth.panel.lfoRate = 1.0f;
+    synth.panel.lfoAdvanced = true;
+    render(synth, 0.01);
+    CHECK(synth.lfoHz() == Approx(cal::kLfoAdvancedMaxHz));
+    synth.panel.lfoAdvanced = false;
+    render(synth, 0.01);
+    CHECK(synth.lfoHz() == Approx(cal::kLfoMaxHz));
+}
+
+TEST_CASE("the master tune moves A4", "[voice][sh01a]") {
+    auto synth = plainSynth();
+    synth.panel.masterTune = 445.0f;
+    synth.noteOn(69);
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 1.0)) == Approx(445.0).epsilon(0.002));
+}
+
+TEST_CASE("poly mode plays four keys at once and takes the oldest for a fifth", "[voice][sh01a]") {
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Poly;
+    render(synth, 0.01);
+    const float one = [&] {
+        synth.noteOn(60);
+        render(synth, 0.2);
+        return rms(render(synth, 0.3));
+    }();
+    synth.noteOn(64);
+    synth.noteOn(67);
+    synth.noteOn(72);
+    render(synth, 0.2);
+    CHECK(synth.soundingVoices() == 4);
+    CHECK(rms(render(synth, 0.3)) > 1.6f * one);
+    synth.noteOn(76); // no voice left
+    CHECK(synth.soundingVoices() == 4);
+    synth.noteOff(60); // its voice went to the new key: nothing ends
+    CHECK(synth.soundingVoices() == 4);
+    synth.noteOff(64);
+    CHECK(synth.soundingVoices() == 3);
+    synth.panel.assign = Assign::Mono; // leaving the mode ends the notes
+    render(synth, 0.01);
+    CHECK(synth.soundingVoices() == 0);
+    CHECK_FALSE(synth.gate());
+}
+
+TEST_CASE("HOLD keeps the notes of poly mode", "[voice][sh01a]") {
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Poly;
+    synth.panel.hold = true;
+    synth.noteOn(60);
+    synth.noteOn(64);
+    synth.noteOff(60);
+    synth.noteOff(64);
+    render(synth, 0.05);
+    CHECK(synth.soundingVoices() == 2);
+    synth.panel.hold = false;
+    render(synth, 0.05);
+    CHECK(synth.soundingVoices() == 0);
+}
+
+TEST_CASE("unison stacks four detuned voices on the key", "[voice][sh01a]") {
+    auto synth = plainSynth();
+    synth.noteOn(69);
+    render(synth, 0.2);
+    const auto single = render(synth, 2.0);
+    synth.panel.assign = Assign::Unison;
+    render(synth, 0.05);
+    synth.noteOn(69);
+    render(synth, 0.2);
+    CHECK(synth.soundingVoices() == 4);
+    const auto stack = render(synth, 2.0);
+    // The detuned voices beat: the level moves, which one voice's does not.
+    const auto swing = [](const std::vector<float>& x) {
+        float low = 1.0e9f, high = 0.0f;
+        for (size_t i = 0; i + 2048 <= x.size(); i += 2048) {
+            const float level = rms(std::vector<float>(x.begin() + static_cast<long>(i), x.begin() + static_cast<long>(i + 2048)));
+            low = std::min(low, level);
+            high = std::max(high, level);
+        }
+        return high / low;
+    };
+    CHECK(swing(single) < 1.05f);
+    CHECK(swing(stack) > 1.3f);
+}
+
+TEST_CASE("chord mode adds the switched voices at their distance", "[voice][sh01a]") {
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Chord;
+    synth.panel.chordOn = {true, false, true};
+    synth.panel.chordShift = {7, 3, 12};
+    synth.noteOn(57);
+    render(synth, 0.2);
+    CHECK(synth.soundingVoices() == 3);
+    synth.noteOff(57);
+    render(synth, 0.05);
+    CHECK(synth.soundingVoices() == 0);
+}
+
+TEST_CASE("a velocity curve makes soft notes quieter, the fixed one does not", "[voice][sh01a]") {
+    const auto level = [](VelocityCurve curve, float velocity) {
+        auto synth = plainSynth();
+        synth.panel.velocity = curve;
+        synth.noteOn(60, velocity);
+        render(synth, 0.2);
+        return rms(render(synth, 0.3));
+    };
+    CHECK(level(VelocityCurve::Fixed, 0.1f) == Approx(level(VelocityCurve::Fixed, 1.0f)).epsilon(0.01));
+    CHECK(level(VelocityCurve::Medium, 0.1f) < 0.5f * level(VelocityCurve::Medium, 1.0f));
+    CHECK(level(VelocityCurve::Heavy, 0.1f) < level(VelocityCurve::Light, 0.1f));
+}
+
+TEST_CASE("the sawtooth LFO ramps the pitch up and its reverse down", "[voice][sh01a]") {
+    for (const auto wave : {LfoWave::Saw, LfoWave::ReverseSaw}) {
+        auto synth = plainSynth();
+        synth.panel.lfoWave = wave;
+        synth.panel.lfoRate = 0.0f; // 0.1 Hz: ten seconds a ramp
+        synth.panel.vcoMod = 1.0f;
+        synth.noteOn(69);
+        render(synth, 5.5); // past the middle of the ramp
+        const double early = frequency(render(synth, 0.5));
+        render(synth, 2.0);
+        const double late = frequency(render(synth, 0.5));
+        if (wave == LfoWave::Saw)
+            CHECK(late > early * 1.05);
+        else
+            CHECK(late < early / 1.05);
     }
 }

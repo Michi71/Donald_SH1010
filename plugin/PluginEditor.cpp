@@ -18,7 +18,8 @@ constexpr int kFader = 46;
 constexpr int kUpperBody = 214;
 constexpr int kLowerBody = 150;
 constexpr int kKeyboardHeight = 112;
-constexpr int kUpperY = kTitleHeight;
+constexpr int kStripHeight = 38;
+constexpr int kUpperY = kTitleHeight + kStripHeight;
 constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
 constexpr int kKeyboardY = kLowerY + kHeader + kLowerBody + 12;
 constexpr int kHeight = kKeyboardY + kKeyboardHeight + kMargin;
@@ -51,13 +52,13 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     beginRow(kUpperY, kUpperBody);
     beginSection("MODULATOR");
     place(fader(id::lfoRate, "LFO/CLK\nRATE"), kFader + 8);
-    place(slide(id::lfoWave, "WAVE FORM", {"TRI", "SQUARE", "RANDOM", "NOISE"}), 80);
+    place(slide(id::lfoWave, "WAVE FORM", {"TRI", "SQUARE", "RANDOM", "NOISE", "SAW", "REV SAW"}), 80);
     endSection();
     clockLampArea_ = juce::Rectangle<int>(9, 9).withCentre({sections_.back().bounds.getRight() - 14, kUpperY + kHeader / 2});
 
     beginSection("VCO");
     place(fader(id::vcoMod, "MOD"), kFader);
-    place(slide(id::vcoRange, "RANGE", {"16'", "8'", "4'", "2'"}), 54);
+    place(slide(id::vcoRange, "RANGE", {"64'", "32'", "16'", "8'", "4'", "2'"}), 54);
     place(fader(id::pulseWidth, "PULSE\nWIDTH"), kFader);
     place(slide(id::pwmMode, "PWM", {"ENV", "MAN", "LFO"}), 60);
     endSection();
@@ -149,7 +150,9 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colour::accent.withAlpha(0.25f));
     addAndMakeVisible(keyboard_);
 
-    loadPatch_.setTooltip("Load a patch file of the Roland SH-01A (.PRM)");
+    buildStrip();
+
+    loadPatch_.setTooltip("Load a patch or pattern file of the Roland SH-01A (.PRM)");
     loadPatch_.setBounds(kWidth - kMargin - 300, 12, 104, 24);
     loadPatch_.onClick = [this] { loadPatch(); };
     addAndMakeVisible(loadPatch_);
@@ -191,22 +194,107 @@ Control* DonaldSH1010Editor::place(std::unique_ptr<Control> control, int width) 
     return raw;
 }
 
+void DonaldSH1010Editor::buildStrip() {
+    auto& state = processor_.apvts;
+    int x = kMargin;
+    const int y = kTitleHeight + 4, height = 26;
+    const auto label = [&](const juce::String& text, int width) {
+        stripLabels_.push_back({{x, y, width, height}, text});
+        x += width;
+    };
+    const auto put = [&](juce::Component& component, int width) {
+        component.setBounds(x, y, width, height);
+        addAndMakeVisible(component);
+        x += width + 6;
+    };
+    const auto combo = [&](juce::ComboBox& box, const char* paramId, const juce::StringArray& items, int width) {
+        box.addItemList(items, 1);
+        put(box, width);
+        comboAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, paramId, box));
+    };
+    const auto toggle = [&](juce::ToggleButton& button, const char* paramId, int width) {
+        button.setColour(juce::ToggleButton::textColourId, colour::ink);
+        button.setColour(juce::ToggleButton::tickColourId, colour::ink);
+        button.setColour(juce::ToggleButton::tickDisabledColourId, colour::ink.withAlpha(0.5f));
+        put(button, width);
+        buttonAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(state, paramId, button));
+    };
+    const auto number = [&](juce::Slider& slider, const char* paramId, int width) {
+        slider.setSliderStyle(juce::Slider::IncDecButtons);
+        slider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, width - 30, height);
+        slider.setColour(juce::Slider::textBoxTextColourId, colour::legend);
+        slider.setColour(juce::Slider::textBoxBackgroundColourId, colour::header);
+        slider.setColour(juce::Slider::textBoxOutlineColourId, colour::ink);
+        put(slider, width);
+        sliderAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, paramId, slider));
+    };
+
+    // ---- The memory: 8 banks of 8 patches and of 8 patterns
+    juce::StringArray slots;
+    for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) slots.add(DonaldSH1010Processor::slotName(i));
+    label("PATCH", 44);
+    patchSlot_.addItemList(slots, 1);
+    patchSlot_.setSelectedId(processor_.currentPatch() + 1, juce::dontSendNotification);
+    patchSlot_.onChange = [this] { processor_.selectPatch(patchSlot_.getSelectedId() - 1); };
+    put(patchSlot_, 62);
+    writePatch_.setTooltip("Store the panel in the selected patch");
+    writePatch_.onClick = [this] { processor_.writePatch(patchSlot_.getSelectedId() - 1); };
+    put(writePatch_, 58);
+    x += 4;
+    label("PATTERN", 58);
+    patternSlot_.addItemList(slots, 1);
+    patternSlot_.setSelectedId(processor_.currentPattern() + 1, juce::dontSendNotification);
+    patternSlot_.onChange = [this] { processor_.selectPattern(patternSlot_.getSelectedId() - 1); };
+    put(patternSlot_, 62);
+    writePattern_.setTooltip("Store the sequencer's steps in the selected pattern");
+    writePattern_.onClick = [this] { processor_.writePattern(patternSlot_.getSelectedId() - 1); };
+    put(writePattern_, 58);
+
+    // ---- Beyond the SH-101
+    x += 6;
+    label("ASSIGN", 50);
+    combo(assignMode_, id::assignMode, {"MONO", "UNISON", "POLY", "CHORD"}, 84);
+    x += 2;
+    label("CHORD", 48);
+    static constexpr const char* chordIds[] = {id::chord2, id::chord3, id::chord4};
+    static constexpr const char* shiftIds[] = {id::chordShift2, id::chordShift3, id::chordShift4};
+    for (size_t i = 0; i < 3; ++i) {
+        chordOn_[i].setButtonText(juce::String(static_cast<int>(i) + 2));
+        chordOn_[i].setTooltip("Chord mode: voice " + juce::String(static_cast<int>(i) + 2) + " and its distance from the key in semitones");
+        toggle(chordOn_[i], chordIds[i], 38);
+        x -= 6;
+        number(chordShift_[i], shiftIds[i], 58);
+    }
+    x += 8;
+    toggle(lfoAdvanced_, id::lfoAdvanced, 76);
+    toggle(noiseVariation_, id::noiseVariation, 90);
+    label("VELOCITY", 58);
+    combo(velocityCurve_, id::velocityCurve, {"FIXED", "LIGHT", "MEDIUM", "HEAVY"}, 82);
+    label("A4", 22);
+    number(masterTune_, id::masterTune, 84);
+    jassert(x <= kWidth);
+}
+
 void DonaldSH1010Editor::loadPatch() {
-    patchChooser_ = std::make_unique<juce::FileChooser>("Load an SH-01A patch", juce::File(), "*.PRM;*.prm");
+    patchChooser_ = std::make_unique<juce::FileChooser>("Load an SH-01A patch or pattern", juce::File(), "*.PRM;*.prm");
     patchChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                [this](const juce::FileChooser& chooser) {
                                    const auto file = chooser.getResult();
                                    if (!file.existsAsFile()) return; // cancelled
-                                   const auto patch = sh1010plug::parseSh01aPatch(file.loadFileAsString());
-                                   if (!patch.valid()) {
-                                       juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Load patch",
-                                                                              file.getFileName() + " is not a patch of the SH-01A.");
+                                   const auto text = file.loadFileAsString();
+                                   if (const auto patch = sh1010plug::parseSh01aPatch(text); patch.valid()) {
+                                       sh1010plug::applyPatch(patch, processor_.apvts);
                                        return;
                                    }
-                                   sh1010plug::applyPatch(patch, processor_.apvts);
-                                   if (!patch.notes.isEmpty())
-                                       juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, file.getFileName(),
-                                                                              patch.notes.joinIntoString("\n"));
+                                   if (const auto pattern = sh1010plug::parseSh01aPattern(text); pattern.valid()) {
+                                       DonaldSH1010Processor::Sequence sequence;
+                                       sequence.length = static_cast<int>(pattern.steps.size());
+                                       for (size_t i = 0; i < pattern.steps.size(); ++i) sequence.steps[i] = pattern.steps[i];
+                                       processor_.setSequence(sequence);
+                                       return;
+                                   }
+                                   juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Load file",
+                                                                          file.getFileName() + " is neither a patch nor a pattern of the SH-01A.");
                                });
 }
 
@@ -221,6 +309,8 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.drawText("DONALD SH-1010", kMargin + 14, 10, 300, 28, juce::Justification::centredLeft);
     g.setFont(panelFont(12.0f, true));
     g.drawText("MONOPHONIC SYNTHESIZER", getWidth() - kMargin - 190, 10, 190, 28, juce::Justification::centredRight);
+    g.setFont(panelFont(11.5f, true));
+    for (const auto& [area, text] : stripLabels_) g.drawText(text, area, juce::Justification::centredLeft);
 
     for (const auto& section : sections_) {
         g.setColour(colour::panelDark);
@@ -247,6 +337,10 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
 }
 
 void DonaldSH1010Editor::timerCallback() {
+    // A program change or the host may have moved the memory's selection.
+    if (const int patch = processor_.currentPatch() + 1; patch != patchSlot_.getSelectedId()) patchSlot_.setSelectedId(patch, juce::dontSendNotification);
+    if (const int pattern = processor_.currentPattern() + 1; pattern != patternSlot_.getSelectedId())
+        patternSlot_.setSelectedId(pattern, juce::dontSendNotification);
     const bool clock = processor_.clockLamp();
     const bool gate = processor_.gateLamp();
     const int steps = processor_.sequenceLength();

@@ -9,6 +9,31 @@ namespace {
 const juce::Identifier kSequenceTag{"Sequence"};
 const juce::Identifier kStepsProperty{"steps"};
 const juce::Identifier kKeyShiftProperty{"keyShift"};
+const juce::Identifier kMemoryTag{"Memory"};
+const juce::Identifier kCurrentPatchProperty{"currentPatch"};
+const juce::Identifier kCurrentPatternProperty{"currentPattern"};
+const juce::Identifier kVersionProperty{"stateVersion"};
+// 2: the VCO range gained 64' and 32' below 16'.
+constexpr int kStateVersion = 2;
+
+// The controllers of the SH-01A's list, by parameter. Switches take the
+// controller's range in equal parts.
+struct ControlMap {
+    int number;
+    const char* paramId;
+};
+constexpr ControlMap kControls[] = {
+    {3, sh1010plug::id::lfoRate},      {5, sh1010plug::id::portaTime},     {12, sh1010plug::id::lfoWave},    {13, sh1010plug::id::vcoMod},
+    {14, sh1010plug::id::vcoRange},    {15, sh1010plug::id::pulseWidth},   {16, sh1010plug::id::pwmMode},    {17, sh1010plug::id::lfoMod},
+    {18, sh1010plug::id::bendVco},     {19, sh1010plug::id::mixPulse},     {20, sh1010plug::id::mixSaw},     {21, sh1010plug::id::mixSub},
+    {22, sh1010plug::id::subMode},     {23, sh1010plug::id::mixNoise},     {24, sh1010plug::id::vcfEnv},     {25, sh1010plug::id::vcfMod},
+    {26, sh1010plug::id::vcfKybd},     {27, sh1010plug::id::bendVcf},      {28, sh1010plug::id::vcaMode},    {29, sh1010plug::id::gateTrig},
+    {30, sh1010plug::id::envS},        {31, sh1010plug::id::portaMode},    {71, sh1010plug::id::vcfRes},     {72, sh1010plug::id::envR},
+    {73, sh1010plug::id::envA},        {74, sh1010plug::id::vcfFreq},      {75, sh1010plug::id::envD},       {76, sh1010plug::id::tune},
+    {77, sh1010plug::id::transpose},   {78, sh1010plug::id::noiseVariation}, {79, sh1010plug::id::lfoAdvanced}, {80, sh1010plug::id::assignMode},
+    {81, sh1010plug::id::chord2},      {82, sh1010plug::id::chord3},       {83, sh1010plug::id::chord4},     {85, sh1010plug::id::chordShift2},
+    {86, sh1010plug::id::chordShift3}, {87, sh1010plug::id::chordShift4},
+};
 
 } // namespace
 
@@ -16,7 +41,86 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "DonaldSH1010", sh1010plug::createLayout()), reader_(apvts) {
     synth_.prepare(44100.0);
-    startTimerHz(20);
+    patches_.fill(panelValues()); // every slot starts as the panel's defaults
+    startTimerHz(50);
+}
+
+DonaldSH1010Processor::PatchValues DonaldSH1010Processor::panelValues() const {
+    PatchValues values{};
+    for (size_t i = 0; i < values.size(); ++i) values[i] = apvts.getRawParameterValue(sh1010plug::kPatchParameters[i])->load();
+    return values;
+}
+
+void DonaldSH1010Processor::selectPatch(int index) {
+    if (index < 0 || index >= kMemorySlots) return;
+    PatchValues values;
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        values = patches_[static_cast<size_t>(index)];
+    }
+    currentPatch_.store(index, std::memory_order_relaxed);
+    for (size_t i = 0; i < values.size(); ++i)
+        if (auto* parameter = apvts.getParameter(sh1010plug::kPatchParameters[i]))
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(values[i]));
+}
+
+void DonaldSH1010Processor::writePatch(int index) {
+    if (index < 0 || index >= kMemorySlots) return;
+    const auto values = panelValues();
+    const juce::ScopedLock lock(memoryLock_);
+    patches_[static_cast<size_t>(index)] = values;
+    currentPatch_.store(index, std::memory_order_relaxed);
+}
+
+void DonaldSH1010Processor::setSequence(const Sequence& sequence) {
+    const juce::SpinLock::ScopedLockType lock(sequenceLock_);
+    pendingSequence_ = sequence;
+    sequencePending_ = true;
+}
+
+void DonaldSH1010Processor::selectPattern(int index) {
+    if (index < 0 || index >= kMemorySlots) return;
+    Sequence sequence;
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        sequence = patterns_[static_cast<size_t>(index)];
+    }
+    currentPattern_.store(index, std::memory_order_relaxed);
+    setSequence(sequence);
+}
+
+void DonaldSH1010Processor::writePattern(int index) {
+    if (index < 0 || index >= kMemorySlots) return;
+    Sequence sequence;
+    {
+        const juce::SpinLock::ScopedLockType lock(sequenceLock_);
+        sequence = sequencePending_ ? pendingSequence_ : sequenceMirror_;
+    }
+    const juce::ScopedLock lock(memoryLock_);
+    patterns_[static_cast<size_t>(index)] = sequence;
+    currentPattern_.store(index, std::memory_order_relaxed);
+}
+
+void DonaldSH1010Processor::applyMidiControls() {
+    if (const int program = pendingProgram_.exchange(-1); program >= 0) selectPatch(program);
+    int start1, size1, start2, size2;
+    controlFifo_.prepareToRead(controlFifo_.getNumReady(), start1, size1, start2, size2);
+    const auto apply = [this](const ControlChange& change) {
+        for (const auto& map : kControls) {
+            if (map.number != change.number) continue;
+            auto* parameter = apvts.getParameter(map.paramId);
+            if (parameter == nullptr) return;
+            const int steps = parameter->getNumSteps();
+            // A switch: equal parts of 0..127. A slider: the travel.
+            const float value = steps > 1 && steps <= 32 ? static_cast<float>(change.value * steps / 128) / static_cast<float>(steps - 1)
+                                                         : static_cast<float>(change.value) / 127.0f;
+            parameter->setValueNotifyingHost(value);
+            return;
+        }
+    };
+    for (int i = 0; i < size1; ++i) apply(controls_[static_cast<size_t>(start1 + i)]);
+    for (int i = 0; i < size2; ++i) apply(controls_[static_cast<size_t>(start2 + i)]);
+    controlFifo_.finishedRead(size1 + size2);
 }
 
 void DonaldSH1010Processor::prepareToPlay(double sampleRate, int) {
@@ -32,7 +136,7 @@ bool DonaldSH1010Processor::isBusesLayoutSupported(const BusesLayout& layouts) c
 
 void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
     if (message.isNoteOn()) {
-        synth_.noteOn(message.getNoteNumber());
+        synth_.noteOn(message.getNoteNumber(), message.getFloatVelocity());
     } else if (message.isNoteOff()) {
         synth_.noteOff(message.getNoteNumber());
     } else if (message.isPitchWheel()) {
@@ -41,6 +145,16 @@ void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
         synth_.setModLever(static_cast<float>(message.getControllerValue()) / 127.0f);
     } else if (message.isSustainPedalOn() || message.isSustainPedalOff()) { // the HOLD jack
         synth_.setHoldPedal(message.isSustainPedalOn());
+    } else if (message.isProgramChange()) { // a patch of the memory; the timer sets the panel
+        if (message.getProgramChangeNumber() < kMemorySlots) pendingProgram_.store(message.getProgramChangeNumber(), std::memory_order_relaxed);
+    } else if (message.isController() && message.getControllerNumber() < 120) { // the panel by controller, likewise
+        int start1, size1, start2, size2;
+        controlFifo_.prepareToWrite(1, start1, size1, start2, size2);
+        if (size1 + size2 == 1) {
+            controls_[static_cast<size_t>(size1 == 1 ? start1 : start2)] = {static_cast<uint8_t>(message.getControllerNumber()),
+                                                                              static_cast<uint8_t>(message.getControllerValue())};
+            controlFifo_.finishedWrite(1);
+        }
     } else if (message.isAllNotesOff() || message.isAllSoundOff()) {
         synth_.allNotesOff();
     } else if (message.isResetAllControllers()) {
@@ -127,25 +241,59 @@ void DonaldSH1010Processor::syncSequencerButton() {
 
 juce::AudioProcessorEditor* DonaldSH1010Processor::createEditor() { return new DonaldSH1010Editor(*this); }
 
-void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
-    auto state = apvts.copyState();
-    Sequence sequence;
-    {
-        const juce::SpinLock::ScopedLockType lock(sequenceLock_);
-        sequence = sequencePending_ ? pendingSequence_ : sequenceMirror_;
-    }
-    // Four hex digits a step: flags (1 rest, 2 tie), then the note.
+// Four hex digits a step: flags (1 rest, 2 tie), then the note.
+juce::String DonaldSH1010Processor::encodeSteps(const Sequence& sequence) {
     juce::String steps;
     for (int i = 0; i < sequence.length; ++i) {
         const auto& step = sequence.steps[static_cast<size_t>(i)];
         const int flags = (step.rest ? 1 : 0) | (step.tie ? 2 : 0);
         steps << juce::String::toHexString(flags).paddedLeft('0', 2) << juce::String::toHexString(static_cast<int>(step.note)).paddedLeft('0', 2);
     }
+    return steps;
+}
+
+DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::String& steps) {
+    Sequence sequence;
+    sequence.length = juce::jmin(steps.length() / 4, sh1010::Cpu::kMaxSteps);
+    for (int i = 0; i < sequence.length; ++i) {
+        const int flags = steps.substring(4 * i, 4 * i + 2).getHexValue32();
+        const int note = steps.substring(4 * i + 2, 4 * i + 4).getHexValue32();
+        sequence.steps[static_cast<size_t>(i)] = {static_cast<uint8_t>(juce::jlimit(0, 127, note)), (flags & 1) != 0, (flags & 2) != 0};
+    }
+    return sequence;
+}
+
+void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
+    auto state = apvts.copyState();
+    state.setProperty(kVersionProperty, kStateVersion, nullptr);
+    Sequence sequence;
+    {
+        const juce::SpinLock::ScopedLockType lock(sequenceLock_);
+        sequence = sequencePending_ ? pendingSequence_ : sequenceMirror_;
+    }
     state.removeChild(state.getChildWithName(kSequenceTag), nullptr);
     juce::ValueTree node(kSequenceTag);
-    node.setProperty(kStepsProperty, steps, nullptr);
+    node.setProperty(kStepsProperty, encodeSteps(sequence), nullptr);
     node.setProperty(kKeyShiftProperty, sequence.keyShift, nullptr);
     state.appendChild(node, nullptr);
+
+    // The memory: a patch as its values in the order of kPatchParameters,
+    // a pattern as its steps.
+    state.removeChild(state.getChildWithName(kMemoryTag), nullptr);
+    juce::ValueTree memory(kMemoryTag);
+    memory.setProperty(kCurrentPatchProperty, currentPatch(), nullptr);
+    memory.setProperty(kCurrentPatternProperty, currentPattern(), nullptr);
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        for (int slot = 0; slot < kMemorySlots; ++slot) {
+            juce::StringArray values;
+            for (const float value : patches_[static_cast<size_t>(slot)]) values.add(juce::String(value, 4));
+            memory.setProperty("patch" + juce::String(slot), values.joinIntoString(" "), nullptr);
+            if (patterns_[static_cast<size_t>(slot)].length > 0)
+                memory.setProperty("pattern" + juce::String(slot), encodeSteps(patterns_[static_cast<size_t>(slot)]), nullptr);
+        }
+    }
+    state.appendChild(memory, nullptr);
     if (const auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
@@ -153,24 +301,33 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     const auto xml = getXmlFromBinary(data, sizeInBytes);
     if (xml == nullptr || !xml->hasTagName(apvts.state.getType())) return;
     auto state = juce::ValueTree::fromXml(*xml);
+    const int version = state.getProperty(kVersionProperty, 1);
 
     Sequence sequence;
     if (const auto node = state.getChildWithName(kSequenceTag); node.isValid()) {
-        const juce::String steps = node.getProperty(kStepsProperty).toString();
-        sequence.length = juce::jmin(steps.length() / 4, sh1010::Cpu::kMaxSteps);
-        for (int i = 0; i < sequence.length; ++i) {
-            const int flags = steps.substring(4 * i, 4 * i + 2).getHexValue32();
-            const int note = steps.substring(4 * i + 2, 4 * i + 4).getHexValue32();
-            sequence.steps[static_cast<size_t>(i)] = {static_cast<uint8_t>(juce::jlimit(0, 127, note)), (flags & 1) != 0, (flags & 2) != 0};
-        }
+        sequence = decodeSteps(node.getProperty(kStepsProperty).toString());
         sequence.keyShift = juce::jlimit(-12, 12, static_cast<int>(node.getProperty(kKeyShiftProperty, 0)));
         state.removeChild(node, nullptr);
     }
-    {
-        const juce::SpinLock::ScopedLockType lock(sequenceLock_);
-        pendingSequence_ = sequence;
-        sequencePending_ = true;
+    setSequence(sequence);
+
+    if (const auto memory = state.getChildWithName(kMemoryTag); memory.isValid()) {
+        const juce::ScopedLock lock(memoryLock_);
+        for (int slot = 0; slot < kMemorySlots; ++slot) {
+            const auto values = juce::StringArray::fromTokens(memory.getProperty("patch" + juce::String(slot)).toString(), " ", "");
+            auto& patch = patches_[static_cast<size_t>(slot)];
+            for (size_t i = 0; i < patch.size() && static_cast<int>(i) < values.size(); ++i) patch[i] = values[static_cast<int>(i)].getFloatValue();
+            patterns_[static_cast<size_t>(slot)] = decodeSteps(memory.getProperty("pattern" + juce::String(slot)).toString());
+        }
+        currentPatch_.store(juce::jlimit(0, kMemorySlots - 1, static_cast<int>(memory.getProperty(kCurrentPatchProperty, 0))));
+        currentPattern_.store(juce::jlimit(0, kMemorySlots - 1, static_cast<int>(memory.getProperty(kCurrentPatternProperty, 0))));
+        state.removeChild(memory, nullptr);
     }
+
+    // Before version 2 the VCO range began at 16'.
+    if (version < 2)
+        for (auto child : state)
+            if (child.getProperty("id").toString() == sh1010plug::id::vcoRange) child.setProperty("value", static_cast<int>(child.getProperty("value")) + 2, nullptr);
     apvts.replaceState(state);
 }
 

@@ -61,16 +61,43 @@ The panel has one control per control of the instrument. On top of that:
 - The sequence and the key transposition are saved with the project, as the
   battery keeps them in the instrument.
 
-## Loading patches of the SH-01A
+## Beyond the SH-101
 
-**LOAD PATCH** in the title bar reads a patch file of Roland's SH-01A (the
-`SH01A_PATCHx_yy.PRM` files of its backup folder) and sets the panel from
-it. The SH-01A stores one value per control of the SH-101, so a patch maps
-onto the panel directly; what it has beyond the SH-101 (polyphony, a
-sawtooth LFO, the 64' range) is set to the nearest and reported. Roland does
-not document how the switch positions are stored: their mapping in
-`plugin/PatchImport.cpp` is concluded from a handful of patches and may need
-correcting.
+The strip under the name plate holds what Roland's SH-01A adds to the
+SH-101. With everything there at its default the plugin is the monophonic
+instrument described above.
+
+- **Memory:** 8 banks of 8 patches and of 8 patterns. **PATCH** and
+  **PATTERN** select a slot, **WRITE** stores the panel or the sequencer's
+  steps in it. The memory is saved with the project; the patches are the
+  host's 64 programs and answer to MIDI program changes. A patch holds the
+  sound, not the performance (volume, tune, hold, arpeggio, sequencer, clock).
+- **ASSIGN:** mono, unison (four detuned voices on the key), poly (four
+  voices; the keys go to the voices directly, so arpeggio, sequencer and key
+  transpose rest, HOLD sustains) and chord (voices 2 to 4, each with its
+  switch and its distance from the key in semitones).
+- **LFO:** sawtooth and reverse sawtooth on the waveform switch; **LFO ADV**
+  lets the rate slider reach into the audio range.
+- **VCO range** down to 64'. **NOISE VAR** is a darker noise.
+- **VELOCITY:** fixed as on the SH-101, or one of three curves for the level.
+- **A4:** master tune, 430 to 450 Hz.
+- **MIDI:** the controllers of the SH-01A's list move the panel (74 cutoff,
+  71 resonance, 73/75/30/72 the envelope, 12 to 31 the switches and depths,
+  77 to 87 the additions); they and program changes act within a 50th of a
+  second, not sample-exact.
+
+The SH-01A's documents name these functions but give no figures: the
+advanced LFO's top rate, the unison's detune, the velocity curves and the
+character of the noise variation are chosen (see `calibration.h`).
+
+## Loading files of the SH-01A
+
+**LOAD FILE** in the title bar reads a patch or a pattern file of the SH-01A
+(`SH01A_PATCHx_yy.PRM`, `SH01A_PTNx_yy.PRM` of its backup folder) and sets
+the panel or the sequencer from it. Of a pattern step with several notes the
+first is taken. Roland does not document how the switch positions are
+stored: their mapping in `plugin/PatchImport.cpp` is concluded from a
+handful of patches and may need correcting.
 
 ## Sources and open points
 

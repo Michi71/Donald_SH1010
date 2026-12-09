@@ -42,6 +42,15 @@ constexpr SliderMap kSliders[] = {
 ImportedPatch parseSh01aPatch(const juce::String& text) {
     ImportedPatch patch;
     const auto in = readLines(text);
+    // "AsgnChord 2 = SW=0,SHIFT=0"
+    std::map<juce::String, std::pair<int, int>> chords;
+    for (const auto& line : juce::StringArray::fromLines(text)) {
+        if (!line.startsWith("AsgnChord")) continue;
+        const auto key = line.upToFirstOccurrenceOf("=", false, false).trim();
+        const auto rest = line.fromFirstOccurrenceOf("=", false, false);
+        chords[key] = {rest.fromFirstOccurrenceOf("SW=", false, false).getIntValue(),
+                       rest.fromFirstOccurrenceOf("SHIFT=", false, false).getIntValue()};
+    }
     // Every patch file carries these; without them it is something else.
     if (in.count("VcfCutoff") == 0 || in.count("EnvDecay") == 0 || in.count("VcoRange") == 0) return patch;
 
@@ -61,25 +70,13 @@ ImportedPatch parseSh01aPatch(const juce::String& text) {
     // is concluded from a set of patches and may need correcting.
 
     // LFO WAVE FORM: sawtooth, reverse sawtooth, triangle, square, random,
-    // noise as 0..5. The SH-101 has no sawtooth.
-    switch (get("LfoWaveform", 2)) {
-    case 0:
-    case 1:
-        choice(id::lfoWave, 0);
-        patch.notes.add("LFO waveform sawtooth: set to triangle.");
-        break;
-    case 3: choice(id::lfoWave, 1); break;
-    case 4: choice(id::lfoWave, 2); break;
-    case 5: choice(id::lfoWave, 3); break;
-    default: choice(id::lfoWave, 0); break;
-    }
+    // noise as 0..5.
+    static constexpr int lfoWave[] = {4, 5, 0, 1, 2, 3};
+    choice(id::lfoWave, lfoWave[juce::jlimit(0, 5, get("LfoWaveform", 2))]);
 
-    // RANGE: 64', 32', 16', 8', 4', 2' as 0..5. The two lowest are reached
-    // with the transpose switch as far as it goes.
-    const int range = juce::jlimit(0, 5, get("VcoRange", 3));
-    choice(id::vcoRange, juce::jmax(0, range - 2));
-    choice(id::transpose, range < 2 ? 0 : 1);
-    if (range == 0) patch.notes.add("VCO range 64': set to 16' with the transpose switch at L (32').");
+    // RANGE: 64', 32', 16', 8', 4', 2' as 0..5.
+    choice(id::vcoRange, juce::jlimit(0, 5, get("VcoRange", 3)));
+    choice(id::transpose, 1);
 
     choice(id::pwmMode, juce::jlimit(0, 2, get("VcoPwmSource", 1)));    // ENV, MAN, LFO
     choice(id::subMode, 2 - juce::jlimit(0, 2, get("MixSubType", 2)));  // 2 is "1 OCT DOWN"
@@ -90,10 +87,46 @@ ImportedPatch parseSh01aPatch(const juce::String& text) {
     static constexpr int portamento[] = {1, 2, 0};
     choice(id::portaMode, portamento[juce::jlimit(0, 2, get("PortamentoMode", 0))]);
 
-    if (get("AsgnMode", 0) != 0) patch.notes.add("The patch uses unison, polyphony or a chord on the SH-01A: it plays monophonic here.");
-    if (get("NoiseMode", 0) != 0) patch.notes.add("The patch uses the SH-01A's noise variation: the SH-101 has one noise.");
-    if (get("LfoMode", 0) != 0) patch.notes.add("The patch uses the SH-01A's advanced (faster) LFO: the rate here ends at 30 Hz.");
+    // ASSIGN: mono, unison, poly, chord; the chord's voices 2 to 4 with
+    // their switch and shift.
+    choice(id::assignMode, juce::jlimit(0, 3, get("AsgnMode", 0)));
+    choice(id::lfoAdvanced, get("LfoMode", 0) != 0 ? 1 : 0);
+    choice(id::noiseVariation, get("NoiseMode", 0) != 0 ? 1 : 0);
+    static constexpr const char* chordOn[] = {id::chord2, id::chord3, id::chord4};
+    static constexpr const char* chordShift[] = {id::chordShift2, id::chordShift3, id::chordShift4};
+    for (int voice = 0; voice < 3; ++voice) {
+        const auto it = chords.find("AsgnChord " + juce::String(voice + 2));
+        if (it == chords.end()) continue;
+        choice(chordOn[voice], it->second.first != 0 ? 1 : 0);
+        choice(chordShift[voice], juce::jlimit(-12, 12, it->second.second));
+    }
     return patch;
+}
+
+ImportedPattern parseSh01aPattern(const juce::String& text) {
+    ImportedPattern pattern;
+    int last = -1; // END_STEP counts from 0
+    std::map<int, sh1010::Cpu::Step> steps;
+    for (const auto& line : juce::StringArray::fromLines(text)) {
+        const auto key = line.upToFirstOccurrenceOf("=", false, false).trim();
+        const auto value = line.fromFirstOccurrenceOf("=", false, false).trim();
+        if (key == "END_STEP") {
+            last = value.getIntValue();
+        } else if (key.startsWith("STEP ")) {
+            sh1010::Cpu::Step step;
+            step.rest = value.fromFirstOccurrenceOf("REST=", false, false).getIntValue() != 0;
+            step.tie = value.fromFirstOccurrenceOf("TIE=", false, false).getIntValue() != 0;
+            if (value.contains("NOTE=")) step.note = static_cast<uint8_t>(juce::jlimit(0, 127, value.fromFirstOccurrenceOf("NOTE=", false, false).getIntValue()));
+            steps[key.substring(5).getIntValue()] = step;
+        }
+    }
+    if (last < 0 || steps.empty()) return pattern;
+    const int count = juce::jmin(last + 1, sh1010::Cpu::kMaxSteps);
+    for (int i = 1; i <= count; ++i) {
+        const auto it = steps.find(i);
+        pattern.steps.push_back(it != steps.end() ? it->second : sh1010::Cpu::Step{60, true, false});
+    }
+    return pattern;
 }
 
 void applyPatch(const ImportedPatch& patch, juce::AudioProcessorValueTreeState& state) {

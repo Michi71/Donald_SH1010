@@ -116,6 +116,26 @@ inline constexpr float kMixerGain = 0.35f;
 // Make-up gain after the VCA.
 inline constexpr float kOutputGain = 1.0f;
 
+// ---- Beyond the SH-101 (after Roland's SH-01A) -------------------------------
+// None of these is in the SH-101; the SH-01A's documents name the functions
+// but give no figures, so all of them are chosen.
+
+// Top of the RATE slider with the LFO in its "advanced" mode.
+inline constexpr float kLfoAdvancedMaxHz = 1000.0f;
+// Voices of the unison, poly and chord modes.
+inline constexpr int kVoices = 4;
+// Unison: detune of the four voices in cents, and the level that keeps the
+// stack about as loud as one voice.
+inline constexpr float kUnisonCents[kVoices] = {-11.0f, -4.0f, 4.0f, 11.0f};
+inline constexpr float kUnisonGain = 0.5f;
+// Range of the master tune, in Hz for A4.
+inline constexpr float kMasterTuneMinHz = 430.0f;
+inline constexpr float kMasterTuneMaxHz = 450.0f;
+// Key velocity: level at the softest touch for the light, medium and heavy
+// curves (the SH-101's keyboard has no velocity: "fixed" plays every note at
+// full level).
+inline constexpr float kVelocityFloor[3] = {0.5f, 0.25f, 0.1f};
+
 // The VCA in GATE mode follows the gate through a short RC.
 inline constexpr float kGateAttackSec = 0.001f;
 inline constexpr float kGateReleaseSec = 0.004f;

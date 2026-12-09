@@ -60,7 +60,30 @@ inline constexpr const char* seqMode = "seqMode";
 // EXT CLK IN
 inline constexpr const char* clockSource = "clockSource";
 inline constexpr const char* clockDivision = "clockDivision";
+// Beyond the SH-101 (after the SH-01A)
+inline constexpr const char* lfoAdvanced = "lfoAdvanced";
+inline constexpr const char* noiseVariation = "noiseVariation";
+inline constexpr const char* assignMode = "assignMode";
+inline constexpr const char* chord2 = "chord2";
+inline constexpr const char* chord3 = "chord3";
+inline constexpr const char* chord4 = "chord4";
+inline constexpr const char* chordShift2 = "chordShift2";
+inline constexpr const char* chordShift3 = "chordShift3";
+inline constexpr const char* chordShift4 = "chordShift4";
+inline constexpr const char* velocityCurve = "velocityCurve";
+inline constexpr const char* masterTune = "masterTune";
 } // namespace id
+
+// The parameters a patch holds: the sound, without what belongs to the
+// performance (volume, tune, hold, arpeggio, sequencer, clock, velocity).
+inline constexpr const char* kPatchParameters[] = {
+    id::lfoRate,  id::lfoWave,  id::vcoMod,      id::vcoRange,       id::pulseWidth, id::pwmMode,   id::mixPulse,    id::mixSaw,
+    id::mixSub,   id::subMode,  id::mixNoise,    id::vcfFreq,        id::vcfRes,     id::vcfEnv,    id::vcfMod,      id::vcfKybd,
+    id::vcaMode,  id::gateTrig, id::envA,        id::envD,           id::envS,       id::envR,      id::portaTime,   id::portaMode,
+    id::transpose, id::bendVco, id::bendVcf,     id::lfoMod,         id::lfoAdvanced, id::noiseVariation, id::assignMode, id::chord2,
+    id::chord3,   id::chord4,   id::chordShift2, id::chordShift3,    id::chordShift4,
+};
+inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
@@ -113,6 +136,13 @@ class PanelReader {
     std::atomic<float>* seqMode_;
     std::atomic<float>* clockSource_;
     std::atomic<float>* clockDivision_;
+    std::atomic<float>* lfoAdvanced_;
+    std::atomic<float>* noiseVariation_;
+    std::atomic<float>* assignMode_;
+    std::atomic<float>* chord_[3];
+    std::atomic<float>* chordShift_[3];
+    std::atomic<float>* velocityCurve_;
+    std::atomic<float>* masterTune_;
 };
 
 } // namespace sh1010plug

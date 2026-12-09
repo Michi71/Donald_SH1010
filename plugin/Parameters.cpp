@@ -30,10 +30,10 @@ int index(const std::atomic<float>* value) noexcept { return static_cast<int>(va
 Layout createLayout() {
     Layout layout;
     slider(layout, id::lfoRate, "LFO Rate", 0.6f);
-    choice(layout, id::lfoWave, "LFO Waveform", {"Triangle", "Square", "Random", "Noise"}, 0);
+    choice(layout, id::lfoWave, "LFO Waveform", {"Triangle", "Square", "Random", "Noise", "Saw", "Reverse Saw"}, 0);
 
     slider(layout, id::vcoMod, "VCO Mod", 0.0f);
-    choice(layout, id::vcoRange, "VCO Range", {"16'", "8'", "4'", "2'"}, 1);
+    choice(layout, id::vcoRange, "VCO Range", {"64'", "32'", "16'", "8'", "4'", "2'"}, 3);
     slider(layout, id::pulseWidth, "Pulse Width", 0.0f);
     choice(layout, id::pwmMode, "PWM Mode", {"ENV", "MAN", "LFO"}, 1);
 
@@ -76,6 +76,25 @@ Layout createLayout() {
 
     choice(layout, id::clockSource, "Clock Source", {"LFO", "Host"}, 0);
     choice(layout, id::clockDivision, "Clock Division", {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"}, 3);
+
+    // Beyond the SH-101, after Roland's SH-01A.
+    button(layout, id::lfoAdvanced, "LFO Advanced");
+    button(layout, id::noiseVariation, "Noise Variation");
+    choice(layout, id::assignMode, "Assign Mode", {"Mono", "Unison", "Poly", "Chord"}, 0);
+    button(layout, id::chord2, "Chord Voice 2");
+    button(layout, id::chord3, "Chord Voice 3");
+    button(layout, id::chord4, "Chord Voice 4");
+    const auto shift = [&layout](const char* paramId, const char* name, int def) {
+        layout.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{paramId, 1}, name, -12, 12, def));
+    };
+    shift(id::chordShift2, "Chord Shift 2", 4);
+    shift(id::chordShift3, "Chord Shift 3", 7);
+    shift(id::chordShift4, "Chord Shift 4", 12);
+    choice(layout, id::velocityCurve, "Key Velocity", {"Fixed", "Light", "Medium", "Heavy"}, 0);
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{id::masterTune, 1}, "Master Tune",
+        juce::NormalisableRange<float>(sh1010::cal::kMasterTuneMinHz, sh1010::cal::kMasterTuneMaxHz, 0.1f), 440.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(value, 1) + " Hz"; })));
     return layout;
 }
 
@@ -102,7 +121,13 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       lfoMod_(state.getRawParameterValue(id::lfoMod)), tune_(state.getRawParameterValue(id::tune)),
       hold_(state.getRawParameterValue(id::hold)), keyTranspose_(state.getRawParameterValue(id::keyTranspose)),
       arpMode_(state.getRawParameterValue(id::arpMode)), seqMode_(state.getRawParameterValue(id::seqMode)),
-      clockSource_(state.getRawParameterValue(id::clockSource)), clockDivision_(state.getRawParameterValue(id::clockDivision)) {}
+      clockSource_(state.getRawParameterValue(id::clockSource)), clockDivision_(state.getRawParameterValue(id::clockDivision)),
+      lfoAdvanced_(state.getRawParameterValue(id::lfoAdvanced)), noiseVariation_(state.getRawParameterValue(id::noiseVariation)),
+      assignMode_(state.getRawParameterValue(id::assignMode)),
+      chord_{state.getRawParameterValue(id::chord2), state.getRawParameterValue(id::chord3), state.getRawParameterValue(id::chord4)},
+      chordShift_{state.getRawParameterValue(id::chordShift2), state.getRawParameterValue(id::chordShift3),
+                  state.getRawParameterValue(id::chordShift4)},
+      velocityCurve_(state.getRawParameterValue(id::velocityCurve)), masterTune_(state.getRawParameterValue(id::masterTune)) {}
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
     using namespace sh1010;
@@ -140,6 +165,15 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.keyTranspose = keyTranspose_->load() > 0.5f;
     panel.arp = static_cast<Cpu::Arp>(index(arpMode_));
     panel.seq = static_cast<Cpu::Seq>(index(seqMode_));
+    panel.lfoAdvanced = lfoAdvanced_->load() > 0.5f;
+    panel.noiseVariation = noiseVariation_->load() > 0.5f;
+    panel.assign = static_cast<Assign>(index(assignMode_));
+    for (size_t i = 0; i < 3; ++i) {
+        panel.chordOn[i] = chord_[i]->load() > 0.5f;
+        panel.chordShift[i] = juce::roundToInt(chordShift_[i]->load());
+    }
+    panel.velocity = static_cast<VelocityCurve>(index(velocityCurve_));
+    panel.masterTune = masterTune_->load();
 }
 
 } // namespace sh1010plug

@@ -46,8 +46,21 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     juce::ComboBox clockSource_, clockDivision_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> clockSourceAttachment_, clockDivisionAttachment_;
     sh1010plug::LampButton* keyTransposeButton_ = nullptr;
-    juce::TextButton loadPatch_{"LOAD PATCH"};
+    juce::TextButton loadPatch_{"LOAD FILE"};
     std::unique_ptr<juce::FileChooser> patchChooser_;
+
+    // The strip under the name plate: the memory and what the SH-01A adds.
+    void buildStrip();
+    juce::ComboBox patchSlot_, patternSlot_, assignMode_, velocityCurve_;
+    juce::TextButton writePatch_{"WRITE"}, writePattern_{"WRITE"};
+    juce::ToggleButton lfoAdvanced_{"LFO ADV"}, noiseVariation_{"NOISE VAR"};
+    std::array<juce::ToggleButton, 3> chordOn_;
+    std::array<juce::Slider, 3> chordShift_;
+    juce::Slider masterTune_;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments_;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments_;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments_;
+    std::vector<std::pair<juce::Rectangle<int>, juce::String>> stripLabels_;
 
     int rowY_ = 0, rowBody_ = 0, cursorX_ = 0, sectionX_ = 0;
     juce::String sectionTitle_;
