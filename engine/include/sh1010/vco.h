@@ -39,8 +39,11 @@ class Vco {
         const double edge = blep(wrap(p, 1.0), dt); // the reset of the sawtooth
         out.saw = static_cast<float>(2.0 * p - 1.0 - edge);
 
-        const double w = width;
-        out.pulse = static_cast<float>((p < w ? 1.0 : -1.0) + edge - blep(wrap(p - w, 1.0), dt));
+        // The pulse is high while the ramp is above the width threshold: it
+        // rises on the ramp and falls with the reset, so that pulse and saw
+        // step the same way there (as single cycles of a real unit show).
+        const double rise = 1.0 - width;
+        out.pulse = static_cast<float>((p >= rise ? 1.0 : -1.0) + blep(wrap(p - rise, 1.0), dt) - edge);
 
         double sub = 0.0;
         switch (subMode) {
