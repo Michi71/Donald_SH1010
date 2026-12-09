@@ -56,6 +56,10 @@ class PanelSlider final : public juce::Component {
     void paint(juce::Graphics&) override;
 
   private:
+    // The track's ends depend on the look, which arrives only with the parent: lay the slider out again then.
+    void parentHierarchyChanged() override { slider_.resized(); }
+    void lookAndFeelChanged() override { slider_.resized(); }
+
     juce::Slider slider_;
     juce::String caption_;
     bool showValue_;
