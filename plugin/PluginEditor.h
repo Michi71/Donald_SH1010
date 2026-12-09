@@ -67,6 +67,8 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     juce::TextButton writePatch_{"WRITE"}, writePattern_{"WRITE"}, loadPatch_{"LOAD FILE"}, loadTuning_{"TUNING"};
     std::unique_ptr<juce::FileChooser> patchChooser_;
     juce::String tuningShown_;
+    int memoryRevision_ = -1;
+    void fillPatchList();
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> titleLabels_;
 
     juce::Component* rowParent_ = nullptr;

@@ -82,6 +82,12 @@ instrument described above.
   host's 64 programs and answer to MIDI program changes. A patch holds the
   sound, not the performance (volume, tune, hold, arpeggio, sequencer, clock,
   velocity curve, trigger mode).
+- **Factory patches:** a new instance has 32 named patches in banks 1 to 4
+  (bass, lead, several voices, arpeggio/sequencer and effects); 1-1 is the
+  panel's default sound, banks 5 to 8 are free. They were written for this
+  instrument, none is taken from another one's sound bank. WRITE overwrites
+  them like any slot; a patch keeps its name when it is stored elsewhere,
+  and the host can rename a program.
 - **ASSIGN:** mono, unison (four detuned voices on the key), poly (four
   voices; the keys go to the voices directly, so arpeggio, sequencer and key
   transpose rest, HOLD sustains) and chord (voices 2 to 4, each with its
@@ -169,7 +175,10 @@ it is heard until it is switched in or turned up.
 - **UNI WIDTH:** the unison's voices spread between left and right. The
   overdrive works on the sum of the voices, so the width closes as DRIVE
   comes up.
-- **CHORUS:** a stereo chorus in three settings.
+- **CHORUS / ENSEMBLE:** a stereo chorus in three settings, or the
+  ensemble of a string machine: three delay lines swept by a quick and a
+  slow oscillator, 120 degrees apart, after the author's model of the
+  Solina's modulator circuits.
 - **LFO 2:** a second LFO (triangle, square, saw or random steps, 0.1 to
   30 Hz) on the pitch, the cutoff and the pulse width.
 - **DELAY:** a stereo delay of 20 ms to 1.5 s, or a note value of the tempo

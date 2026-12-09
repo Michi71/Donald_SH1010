@@ -143,7 +143,7 @@ Layout createLayout() {
     slider(layout, id::lfo2Pw, "LFO 2 > Pulse Width", 0.0f);
     slider(layout, id::highPass, "High Pass", 0.0f);
     slider(layout, id::unisonWidth, "Unison Width", 0.0f);
-    choice(layout, id::chorus, "Chorus", {"Off", "I", "II", "I+II"}, 0);
+    choice(layout, id::chorus, "Chorus", {"Off", "I", "II", "I+II", "Ensemble"}, 0);
     slider(layout, id::delayTime, "Delay Time", 0.5f);
     choice(layout, id::delaySync, "Delay Sync", {"Off", "1/4", "1/8.", "1/8", "1/8T", "1/16"}, 0);
     slider(layout, id::delayFeedback, "Delay Feedback", 0.3f);

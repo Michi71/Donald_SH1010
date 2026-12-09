@@ -2,6 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "PluginProcessor.h"
 
+#include "FactoryPresets.h"
+
+#include <cstring>
+
 #include <sh1010/scala.h>
 
 #include "PluginEditor.h"
@@ -45,8 +49,17 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     synth_.prepare(44100.0);
     doubling_.prepare(44100.0);
     chorus_.prepare(44100.0);
+    ensemble_.prepare(44100.0);
     delay_.prepare(44100.0);
     patches_.fill(panelValues()); // every slot starts as the panel's defaults
+    // ... and the first ones are the factory patches
+    const auto& factory = sh1010plug::factoryPresets();
+    for (size_t slot = 0; slot < factory.size() && slot < patches_.size(); ++slot) {
+        patchNames_[slot] = factory[slot].name;
+        for (const auto& [paramId, value] : factory[slot].values)
+            for (size_t i = 0; i < patches_[slot].size(); ++i)
+                if (std::strcmp(sh1010plug::kPatchParameters[i], paramId) == 0) patches_[slot][i] = value;
+    }
     startTimerHz(50);
 }
 
@@ -74,7 +87,28 @@ void DonaldSH1010Processor::writePatch(int index) {
     const auto values = panelValues();
     const juce::ScopedLock lock(memoryLock_);
     patches_[static_cast<size_t>(index)] = values;
+    // The name goes along: a patch stored elsewhere is still that patch.
+    patchNames_[static_cast<size_t>(index)] = patchNames_[static_cast<size_t>(currentPatch())];
     currentPatch_.store(index, std::memory_order_relaxed);
+    memoryRevision_.fetch_add(1, std::memory_order_relaxed);
+}
+
+juce::String DonaldSH1010Processor::patchName(int index) const {
+    if (index < 0 || index >= kMemorySlots) return {};
+    const juce::ScopedLock lock(memoryLock_);
+    return patchNames_[static_cast<size_t>(index)];
+}
+
+juce::String DonaldSH1010Processor::slotLabel(int index) const {
+    const auto name = patchName(index);
+    return name.isEmpty() ? slotName(index) : slotName(index) + " " + name;
+}
+
+void DonaldSH1010Processor::changeProgramName(int index, const juce::String& name) {
+    if (index < 0 || index >= kMemorySlots) return;
+    const juce::ScopedLock lock(memoryLock_);
+    patchNames_[static_cast<size_t>(index)] = name.trim();
+    memoryRevision_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void DonaldSH1010Processor::setSequence(const Sequence& sequence) {
@@ -175,6 +209,7 @@ void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock
     synth_.prepare(sampleRate);
     doubling_.prepare(sampleRate);
     chorus_.prepare(sampleRate);
+    ensemble_.prepare(sampleRate);
     delay_.prepare(sampleRate);
     scratch_.setSize(2, juce::jmax(64, samplesPerBlock));
     keyboardState.reset();
@@ -307,7 +342,9 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         out[i] += side[i];
         right[i] -= side[i];
     }
-    chorus_.process(out, right, numSamples, reader_.chorus());
+    const int chorus = reader_.chorus(); // 1..3 the chorus, 4 the ensemble
+    chorus_.process(out, right, numSamples, chorus < 4 ? chorus : 0);
+    ensemble_.process(out, right, numSamples, chorus == 4);
     static constexpr double beats[] = {0.0, 1.0, 0.75, 0.5, 1.0 / 3.0, 0.25};
     const int delaySync = juce::jlimit(0, 5, reader_.delaySync());
     const double delayBpm = reader_.clockSource() == 2 ? reader_.tempo() : bpm; // the instrument's own tempo, or the host's
@@ -409,6 +446,7 @@ void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
             juce::StringArray values;
             for (const float value : patches_[static_cast<size_t>(slot)]) values.add(juce::String(value, 4));
             memory.setProperty("patch" + juce::String(slot), values.joinIntoString(" "), nullptr);
+            if (patchNames_[static_cast<size_t>(slot)].isNotEmpty()) memory.setProperty("name" + juce::String(slot), patchNames_[static_cast<size_t>(slot)], nullptr);
             if (patterns_[static_cast<size_t>(slot)].length > 0)
                 memory.setProperty("pattern" + juce::String(slot), encodeSteps(patterns_[static_cast<size_t>(slot)]), nullptr);
         }
@@ -438,7 +476,9 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
             auto& patch = patches_[static_cast<size_t>(slot)];
             for (size_t i = 0; i < patch.size() && static_cast<int>(i) < values.size(); ++i) patch[i] = values[static_cast<int>(i)].getFloatValue();
             patterns_[static_cast<size_t>(slot)] = decodeSteps(memory.getProperty("pattern" + juce::String(slot)).toString());
+            patchNames_[static_cast<size_t>(slot)] = memory.getProperty("name" + juce::String(slot)).toString();
         }
+        memoryRevision_.fetch_add(1, std::memory_order_relaxed);
         currentPatch_.store(juce::jlimit(0, kMemorySlots - 1, static_cast<int>(memory.getProperty(kCurrentPatchProperty, 0))));
         currentPattern_.store(juce::jlimit(0, kMemorySlots - 1, static_cast<int>(memory.getProperty(kCurrentPatternProperty, 0))));
         state.removeChild(memory, nullptr);

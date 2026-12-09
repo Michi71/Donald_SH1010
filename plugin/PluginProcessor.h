@@ -42,8 +42,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     int getNumPrograms() override { return kMemorySlots; }
     int getCurrentProgram() override { return currentPatch(); }
     void setCurrentProgram(int index) override { selectPatch(index); }
-    const juce::String getProgramName(int index) override { return slotName(index); }
-    void changeProgramName(int, const juce::String&) override {}
+    const juce::String getProgramName(int index) override { return slotLabel(index); }
+    void changeProgramName(int index, const juce::String& name) override;
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
@@ -63,6 +63,10 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     static juce::String slotName(int index) { return juce::String(index / 8 + 1) + "-" + juce::String(index % 8 + 1); }
     int currentPatch() const noexcept { return currentPatch_.load(std::memory_order_relaxed); }
     int currentPattern() const noexcept { return currentPattern_.load(std::memory_order_relaxed); }
+    juce::String patchName(int index) const; // empty: a slot without a name
+    juce::String slotLabel(int index) const; // "2-3 Name"
+    // Counts up when a name of the memory changes, for the editor's list.
+    int memoryRevision() const noexcept { return memoryRevision_.load(std::memory_order_relaxed); }
     void selectPatch(int index);   // sets the panel from the slot
     void writePatch(int index);    // stores the panel in the slot
     void selectPattern(int index); // loads the slot into the sequencer
@@ -118,6 +122,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     sh1010::Synth synth_;
     sh1010::Doubling doubling_;
     sh1010::Chorus chorus_;
+    sh1010::Ensemble ensemble_;
     sh1010::Delay delay_;
     juce::AudioBuffer<float> scratch_; // the unison's side signal, and a second channel when the host gives one only
 
@@ -132,7 +137,9 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     bool sequencePending_ = false;    // both guarded by sequenceLock_
     bool pendingKeepsPosition_ = false;
 
-    juce::CriticalSection memoryLock_; // the two memories
+    mutable juce::CriticalSection memoryLock_; // the two memories
+    std::array<juce::String, kMemorySlots> patchNames_;
+    std::atomic<int> memoryRevision_{0};
     std::array<PatchValues, kMemorySlots> patches_{};
     std::array<Sequence, kMemorySlots> patterns_{};
     std::atomic<int> currentPatch_{0}, currentPattern_{0};

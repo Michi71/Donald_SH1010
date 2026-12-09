@@ -1041,3 +1041,31 @@ TEST_CASE("chorus and delay pass the signal untouched when off", "[voice][modern
     CHECK(part(14400) > 0.02f);
     CHECK(part(14400) < part(9600));
 }
+
+TEST_CASE("the ensemble spreads a tone over two channels and keeps its level", "[voice][modern]") {
+    std::vector<float> left(96000), right(96000);
+    for (size_t i = 0; i < left.size(); ++i) left[i] = right[i] = 0.5f * std::sin(6.2831853f * 220.0f * static_cast<float>(i) / 48000.0f);
+    const auto dry = left;
+    Ensemble ensemble;
+    ensemble.prepare(48000.0);
+    ensemble.process(left.data(), right.data(), 96000, false);
+    CHECK(left == dry); // off: untouched
+    CHECK(right == dry);
+
+    ensemble.process(left.data(), right.data(), 96000, true);
+    const std::vector<float> l(left.begin() + 48000, left.end()), r(right.begin() + 48000, right.end());
+    std::vector<float> difference(l.size());
+    for (size_t i = 0; i < l.size(); ++i) difference[i] = l[i] - r[i];
+    CHECK(rms(difference) > 0.02f); // the lines move apart
+    const float level = rms(std::vector<float>(dry.begin(), dry.begin() + 48000));
+    CHECK(rms(l) > 0.6f * level);
+    CHECK(rms(l) < 1.2f * level);
+    CHECK(rms(r) > 0.6f * level);
+    CHECK(rms(r) < 1.2f * level);
+
+    // switched off it fades out and is then exact again
+    ensemble.process(left.data(), right.data(), 96000, false);
+    left = right = dry;
+    ensemble.process(left.data(), right.data(), 96000, false);
+    CHECK(left == dry);
+}

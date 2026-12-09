@@ -216,10 +216,9 @@ void DonaldSH1010Editor::buildTitle() {
     juce::StringArray slots;
     for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) slots.add(DonaldSH1010Processor::slotName(i));
     label("PATCH", 46);
-    patchSlot_.addItemList(slots, 1);
-    patchSlot_.setSelectedId(processor_.currentPatch() + 1, juce::dontSendNotification);
+    fillPatchList();
     patchSlot_.onChange = [this] { processor_.selectPatch(patchSlot_.getSelectedId() - 1); };
-    put(patchSlot_, 66);
+    put(patchSlot_, 200);
     writePatch_.setTooltip("Store the panel in the selected patch");
     writePatch_.onClick = [this] { processor_.writePatch(patchSlot_.getSelectedId() - 1); };
     put(writePatch_, 62);
@@ -400,8 +399,8 @@ void DonaldSH1010Editor::buildLayers() {
     beginSection("DOUBLING");
     place(knob(id::doubling, "DOUBLING"), kKnob + 10);
     endSection();
-    beginSection("CHORUS");
-    place(slide(id::chorus, "MODE", {"OFF", "I", "II", "I+II"}), 80);
+    beginSection("CHORUS / ENSEMBLE");
+    place(slide(id::chorus, "MODE", {"OFF", "I", "II", "I+II", "ENSEMBLE"}), 130);
     endSection();
     beginSection("DELAY");
     place(knob(id::delayTime, "TIME"), kKnob);
@@ -409,6 +408,13 @@ void DonaldSH1010Editor::buildLayers() {
     place(knob(id::delayFeedback, "FEEDBACK"), kKnob);
     place(knob(id::delayMix, "MIX"), kKnob);
     endSection(rest());
+}
+
+void DonaldSH1010Editor::fillPatchList() {
+    memoryRevision_ = processor_.memoryRevision();
+    patchSlot_.clear(juce::dontSendNotification);
+    for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) patchSlot_.addItem(processor_.slotLabel(i), i + 1);
+    patchSlot_.setSelectedId(processor_.currentPatch() + 1, juce::dontSendNotification);
 }
 
 void DonaldSH1010Editor::showLayer(int index) {
@@ -493,6 +499,7 @@ void DonaldSH1010Editor::timerCallback() {
         tuningShown_ = tuning;
         loadTuning_.setButtonText("TUNING: " + (tuning.isEmpty() ? juce::String("EQUAL") : tuning.toUpperCase()));
     }
+    if (processor_.memoryRevision() != memoryRevision_) fillPatchList();
     // A program change or the host may have moved the memory's selection.
     if (const int patch = processor_.currentPatch() + 1; patch != patchSlot_.getSelectedId()) patchSlot_.setSelectedId(patch, juce::dontSendNotification);
     if (const int pattern = processor_.currentPattern() + 1; pattern != patternSlot_.getSelectedId())

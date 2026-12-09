@@ -7,6 +7,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "FactoryPresets.h"
 #include "Parameters.h"
 #include "PatchImport.h"
 #include "PluginEditor.h"
@@ -222,7 +223,8 @@ TEST_CASE("the memory keeps 64 patches and patterns and travels with the state",
     {
         DonaldSH1010Processor a;
         CHECK(a.getNumPrograms() == 64);
-        CHECK(a.getProgramName(9) == "2-2");
+        CHECK(a.getProgramName(9) == "2-2 Square Lead"); // a factory patch
+        CHECK(a.getProgramName(40) == "6-1");           // a free slot
         setChoice(a, sh1010plug::id::assignMode, 3);
         setChoice(a, sh1010plug::id::lfoWave, 4);
         a.writePatch(9);
@@ -513,4 +515,41 @@ TEST_CASE("a tuning is kept with the state, and the effects make two channels", 
     };
     CHECK(difference(0) == 0.0f);
     CHECK(difference(2) > 1.0f);
+}
+
+TEST_CASE("every factory patch names parameters of a patch and sounds", "[plugin][memory][factory]") {
+    const auto& factory = sh1010plug::factoryPresets();
+    REQUIRE(factory.size() == 32);
+    for (size_t slot = 0; slot < factory.size(); ++slot) {
+        INFO(factory[slot].name);
+        for (const auto& [paramId, value] : factory[slot].values) {
+            INFO(paramId);
+            bool known = false;
+            for (const char* patchId : sh1010plug::kPatchParameters) known = known || juce::String(patchId) == paramId;
+            CHECK(known);
+            DonaldSH1010Processor probe;
+            const auto range = probe.apvts.getParameterRange(paramId);
+            CHECK(value >= range.start);
+            CHECK(value <= range.end);
+        }
+
+        DonaldSH1010Processor p;
+        p.prepareToPlay(48000.0, 512);
+        p.selectPatch(static_cast<int>(slot));
+        CHECK(p.getProgramName(static_cast<int>(slot)).endsWith(factory[slot].name));
+        juce::AudioBuffer<float> buffer(2, 512);
+        float peak = 0.0f, loudest = 0.0f;
+        for (int block = 0; block < 94; ++block) { // a second, the key held: C2
+            juce::MidiBuffer midi;
+            if (block == 1) midi.addEvent(juce::MidiMessage::noteOn(1, 48, 0.8f), 0);
+            buffer.clear();
+            p.processBlock(buffer, midi);
+            peak = juce::jmax(peak, buffer.getMagnitude(0, 512));
+            loudest = juce::jmax(loudest, buffer.getRMSLevel(0, 0, 512));
+        }
+        CAPTURE(peak, loudest);
+        CHECK(std::isfinite(peak));
+        CHECK(loudest > 0.01f); // it is heard
+        CHECK(peak < 1.0f);     // and stays below full scale
+    }
 }
