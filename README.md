@@ -61,6 +61,17 @@ The panel has one control per control of the instrument. On top of that:
 - The sequence and the key transposition are saved with the project, as the
   battery keeps them in the instrument.
 
+## Loading patches of the SH-01A
+
+**LOAD PATCH** in the title bar reads a patch file of Roland's SH-01A (the
+`SH01A_PATCHx_yy.PRM` files of its backup folder) and sets the panel from
+it. The SH-01A stores one value per control of the SH-101, so a patch maps
+onto the panel directly; what it has beyond the SH-101 (polyphony, a
+sawtooth LFO, the 64' range) is set to the nearest and reported. Roland does
+not document how the switch positions are stored: their mapping in
+`plugin/PatchImport.cpp` is concluded from a handful of patches and may need
+correcting.
+
 ## Sources and open points
 
 Every number that ties the model to the instrument is in

@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "PluginEditor.h"
 
+#include "PatchImport.h"
+
 namespace {
 
 using namespace sh1010plug;
@@ -147,6 +149,11 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colour::accent.withAlpha(0.25f));
     addAndMakeVisible(keyboard_);
 
+    loadPatch_.setTooltip("Load a patch file of the Roland SH-01A (.PRM)");
+    loadPatch_.setBounds(kWidth - kMargin - 300, 12, 104, 24);
+    loadPatch_.onClick = [this] { loadPatch(); };
+    addAndMakeVisible(loadPatch_);
+
     setSize(kWidth, kHeight);
     startTimerHz(30);
 }
@@ -184,6 +191,25 @@ Control* DonaldSH1010Editor::place(std::unique_ptr<Control> control, int width) 
     return raw;
 }
 
+void DonaldSH1010Editor::loadPatch() {
+    patchChooser_ = std::make_unique<juce::FileChooser>("Load an SH-01A patch", juce::File(), "*.PRM;*.prm");
+    patchChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                               [this](const juce::FileChooser& chooser) {
+                                   const auto file = chooser.getResult();
+                                   if (!file.existsAsFile()) return; // cancelled
+                                   const auto patch = sh1010plug::parseSh01aPatch(file.loadFileAsString());
+                                   if (!patch.valid()) {
+                                       juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Load patch",
+                                                                              file.getFileName() + " is not a patch of the SH-01A.");
+                                       return;
+                                   }
+                                   sh1010plug::applyPatch(patch, processor_.apvts);
+                                   if (!patch.notes.isEmpty())
+                                       juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, file.getFileName(),
+                                                                              patch.notes.joinIntoString("\n"));
+                               });
+}
+
 void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.fillAll(colour::panel);
 
@@ -194,7 +220,7 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.setFont(panelFont(22.0f, true));
     g.drawText("DONALD SH-1010", kMargin + 14, 10, 300, 28, juce::Justification::centredLeft);
     g.setFont(panelFont(12.0f, true));
-    g.drawText("MONOPHONIC SYNTHESIZER", getWidth() - kMargin - 300, 10, 300, 28, juce::Justification::centredRight);
+    g.drawText("MONOPHONIC SYNTHESIZER", getWidth() - kMargin - 190, 10, 190, 28, juce::Justification::centredRight);
 
     for (const auto& section : sections_) {
         g.setColour(colour::panelDark);

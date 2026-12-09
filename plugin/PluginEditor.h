@@ -27,6 +27,8 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     };
 
     void timerCallback() override;
+    // Asks for a patch file of the SH-01A and sets the panel from it.
+    void loadPatch();
 
     // Lays the controls out in a row: a section, then its controls by width.
     void beginRow(int y, int bodyHeight);
@@ -44,6 +46,8 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     juce::ComboBox clockSource_, clockDivision_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> clockSourceAttachment_, clockDivisionAttachment_;
     sh1010plug::LampButton* keyTransposeButton_ = nullptr;
+    juce::TextButton loadPatch_{"LOAD PATCH"};
+    std::unique_ptr<juce::FileChooser> patchChooser_;
 
     int rowY_ = 0, rowBody_ = 0, cursorX_ = 0, sectionX_ = 0;
     juce::String sectionTitle_;

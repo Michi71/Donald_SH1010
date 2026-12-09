@@ -2,11 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 //
 // Plugin-level checks: the processor as a host would see it.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Parameters.h"
+#include "PatchImport.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
@@ -156,4 +158,36 @@ TEST_CASE("editor snapshot", "[.snapshot]") {
     juce::FileOutputStream stream(file);
     REQUIRE(stream.openedOk());
     CHECK(juce::PNGImageFormat().writeImageToStream(image, stream));
+}
+
+TEST_CASE("a patch file of the SH-01A sets the panel", "[plugin][patch]") {
+    const juce::String text = "LfoRate\t= 51\nLfoMode\t= 0\nLfoWaveform\t= 3\nVcoModDepth\t= 0\nVcoRange\t= 1\n"
+                              "VcoPulseWidth\t= 255\nVcoPwmSource\t= 2\nMixPwmLevel\t= 255\nMixSawLevel\t= 0\n"
+                              "MixSubLevel\t= 102\nMixSubType\t= 2\nMixNoiseLevel\t= 0\nVcfCutoff\t= 153\n"
+                              "VcfResonance\t= 0\nVcfEnvDepth\t= 0\nVcfModDepth\t= 0\nVcfKeyFollow\t= 0\n"
+                              "VcaEnvMode\t= 1\nEnvTrgMode\t= 1\nEnvAttack\t= 0\nEnvDecay\t= 204\nEnvSustain\t= 0\n"
+                              "EnvRelease\t= 0\nAsgnMode\t= 2\nBendDepthVco\t= 20\nBendDepthVcf\t= 0\nModDepth\t= 39\n"
+                              "PortamentoMode\t= 1\nPortamentoTime\t= 73\nNoiseMode\t= 0\nAsgnChord 2\t= SW=0,SHIFT=0\n";
+    const auto patch = sh1010plug::parseSh01aPatch(text);
+    REQUIRE(patch.valid());
+    CHECK(patch.notes.size() == 1); // polyphony does not carry over
+
+    DonaldSH1010Processor processor;
+    sh1010plug::applyPatch(patch, processor.apvts);
+    const auto value = [&processor](const char* paramId) { return processor.apvts.getRawParameterValue(paramId)->load(); };
+    CHECK(value(sh1010plug::id::lfoRate) == Catch::Approx(0.2f));
+    CHECK(value(sh1010plug::id::vcfFreq) == Catch::Approx(0.6f));
+    CHECK(value(sh1010plug::id::envD) == Catch::Approx(0.8f));
+    CHECK(value(sh1010plug::id::mixSub) == Catch::Approx(0.4f));
+    CHECK(choice(processor, sh1010plug::id::lfoWave) == 1);   // square
+    CHECK(choice(processor, sh1010plug::id::vcoRange) == 0);  // 32' is 16' ...
+    CHECK(choice(processor, sh1010plug::id::transpose) == 0); // ... with the transpose switch at L
+    CHECK(choice(processor, sh1010plug::id::pwmMode) == 2);   // LFO
+    CHECK(choice(processor, sh1010plug::id::subMode) == 0);   // 1 oct down
+    CHECK(choice(processor, sh1010plug::id::vcaMode) == 0);   // ENV
+    CHECK(choice(processor, sh1010plug::id::gateTrig) == 1);  // GATE
+    CHECK(choice(processor, sh1010plug::id::portaMode) == 2); // AUTO
+
+    CHECK_FALSE(sh1010plug::parseSh01aPatch("END_STEP\t= 63\nSCALE\t= 2\nSTEP 1\t= REST=0 TIE=0 NOTE=38:96\n").valid());
+    CHECK_FALSE(sh1010plug::parseSh01aPatch("not a patch").valid());
 }
