@@ -145,16 +145,21 @@ TEST_CASE("the filter oscillates at the cutoff and follows the keyboard", "[voic
     synth.noteOn(cal::kLowestC);
     render(synth, 2.0);
     const auto tone = render(synth, 1.0);
-    // The FREQ slider is loaded by the 200k it feeds: 0.6 of its travel is 0.536 of the range.
-    const double expected = cal::kCutoffMinHz * std::pow(cal::kCutoffMaxHz / cal::kCutoffMinHz, cal::loaded(0.6, cal::kVcfFreqLoad));
+    // The FREQ slider is loaded by the resistor it feeds: 0.6 of its travel is 0.524 of the range.
+    const double expected = cal::kVcfFreqZeroHz * std::exp2(cal::kVcfFreqOctaves * cal::loaded(0.6, cal::kVcfFreqLoad));
     CHECK(peak(tone) > 0.05f);
     CHECK(frequency(tone) == Approx(expected).epsilon(0.005));
+    CHECK(frequency(tone) == Approx(433.8).epsilon(0.05)); // what the Model 82 does there
 
-    synth.panel.vcfKybd = 1.0f; // an octave up on the keys: an octave up in the cutoff
+    // KYBD at the top: the cutoff follows the keys octave for octave, from
+    // the key two octaves below the keyboard's lowest C.
+    synth.panel.vcfKybd = 1.0f;
+    render(synth, 1.0);
+    CHECK(frequency(render(synth, 1.0)) == Approx(4.0 * expected).epsilon(0.005));
     synth.noteOff(cal::kLowestC);
     synth.noteOn(cal::kLowestC + 12);
     render(synth, 1.0);
-    CHECK(frequency(render(synth, 1.0)) == Approx(2.0 * expected).epsilon(0.005));
+    CHECK(frequency(render(synth, 1.0)) == Approx(8.0 * expected).epsilon(0.005));
 }
 
 TEST_CASE("the closed filter takes the overtones away", "[voice]") {
@@ -593,4 +598,34 @@ TEST_CASE("doubling: nothing at zero, a second voice in the centre, then to the 
     CHECK(left == in); // the first voice alone on the left ...
     CHECK(right != in); // ... and the second on the right
     CHECK(rms(right) == Approx(rms(in)).epsilon(0.05));
+}
+
+TEST_CASE("the ENV slider sweeps the cutoff in proportion, and the portamento pot follows its taper", "[voice][model82]") {
+    const auto oscillation = [](float env) {
+        auto synth = plainSynth();
+        synth.panel.sawLevel = 0.0f;
+        synth.panel.resonance = 1.0f;
+        synth.panel.cutoff = 0.3f;
+        synth.panel.vcfEnv = env;
+        synth.noteOn(60);
+        render(synth, 2.0);
+        return frequency(render(synth, 1.0));
+    };
+    const double base = oscillation(0.0f);
+    CHECK(base == Approx(38.5).epsilon(0.08)); // the Model 82 at 3 of FREQ
+    CHECK(std::log2(oscillation(0.5f) / base) == Approx(0.5 * cal::kVcfEnvOctaves).margin(0.05));
+    CHECK(std::log2(oscillation(1.0f) / base) == Approx(cal::kVcfEnvOctaves).margin(0.05));
+
+    // Half way up the knob the glide takes 15 % of the full time: after a
+    // quarter of that the pitch has covered 63 % of the octave.
+    auto synth = plainSynth();
+    synth.panel.portamentoTime = 0.5f;
+    synth.noteOn(57);
+    render(synth, 0.2);
+    synth.panel.portamentoMode = Cpu::Portamento::On;
+    synth.noteOn(69);
+    const double tau = cal::kPortamentoMaxSec * cal::taperA(0.5) / 4.0;
+    render(synth, tau - 0.01);
+    const double covered = semitones(frequency(render(synth, 0.04)), 220.0) / 12.0;
+    CHECK(covered == Approx(0.66).margin(0.05));
 }

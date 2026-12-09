@@ -139,22 +139,24 @@ service notes, schematic, ROM dump) are not part of the repository.
   sliders are linear and which have an audio taper (LFO rate, both MOD
   depths, attack, decay, release); the envelope as a 4.7 uF capacitor behind
   1M sliders, which gives its time constants; the levels of the pulse and of
-  the sub oscillator against the saw in the mixer; the scale of the filter's
-  control inputs and the way their sliders are loaded; from that scale and
-  the envelope's peak (inferred from the attack time, good to about two
-  octaves) the envelope's sweep of the cutoff.
+  the sub oscillator against the saw in the mixer; the way the filter's
+  sliders are loaded by the resistors they feed.
 - **Measured on Softube's Model 82** (version 2.6.48, rendered offline with
   a small host): the modulation depths of VCO and VCF, the sizes of the LFO's
   square wave and random voltage against its triangle, the bender's reach
   into the VCF, the depth and the proportional knob of LFO MOD, the level of
-  the noise and the narrowest pulse. These are that model's figures, not
-  measurements of an SH-101; they replace guesses.
-- **Chosen, to be measured on a real unit:** the output level, the taper of
-  the portamento pot, the amount of resonance and the saturation of the
-  filter. Neither the service notes nor any measurement found in public
-  gives these. Where the Model 82 differs from what the diagram and the
-  specification give (levels of pulse and sub oscillator, envelope times,
-  LFO range, cutoff scale, envelope sweep), the plugin keeps the latter.
+  the noise and the narrowest pulse; the curve of the FREQ slider (3.3 Hz
+  at the bottom, 182 Hz in the middle, wider than the specified 10 Hz to
+  20 kHz), the sweep of the ENV slider (8.4 octaves, in proportion), the
+  key from which KYBD counts and the taper of the portamento pot. These
+  are that model's figures, not measurements of an SH-101; they replace
+  guesses and, for the filter, estimates drawn from the diagram.
+- **Chosen, to be measured on a real unit:** the output level, the amount of
+  resonance and the saturation of the filter. Neither the service notes nor
+  any measurement found in public gives these. Where the Model 82 differs
+  from what the diagram and the specification give (levels of pulse and sub
+  oscillator, envelope times, LFO range, the longest portamento), the
+  plugin keeps the latter.
 - **The ROM dump** of the processor that was available holds only the first
   176 bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as
   the low byte of the address. The processor is therefore a behavioural model

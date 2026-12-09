@@ -20,7 +20,9 @@ namespace sh1010::cal {
 
 // Service notes, SPECIFICATIONS. The envelope times are kept for reference:
 // the model takes them from the parts below, which give 0.9 ms to 4 s for
-// the attack and 3 ms to 10.8 s (to a tenth) for the decay.
+// the attack and 3 ms to 10.8 s (to a tenth) for the decay. The cutoff range
+// is kept for reference too: the model takes the FREQ slider from the
+// measurement further down, which reaches beyond both ends.
 inline constexpr float kLfoMinHz = 0.1f;
 inline constexpr float kLfoMaxHz = 30.0f;
 inline constexpr float kAttackMinSec = 0.0015f;
@@ -79,25 +81,13 @@ inline constexpr float kSubLevel = 0.68f;
 
 // The filter's control voltage is summed by IC18b (feedback R192 33k): FREQ
 // through R186 200k from a slider across the 15 V supply, ENV through R189
-// 100k and MOD through R191 100k. The specified range of FREQ, 10 Hz to
-// 20 kHz or 11 octaves over 15 V at 200k, fixes the scale: an input of 100k
-// moves the cutoff by 1.46 octaves a volt.
+// 100k and MOD through R191 100k.
 //
 // A slider that feeds such a resistor is loaded by it and gives less than
 // its travel in the middle: with the slider's resistance r times the load's,
 // x / (1 + r x (1 - x)).
 inline double loaded(double fraction, double potOverLoad) { return fraction / (1.0 + potOverLoad * fraction * (1.0 - fraction)); }
-inline constexpr double kVcfFreqLoad = 0.5; // 100k slider into 200k
-inline constexpr double kVcfEnvLoad = 1.0;  // 100k slider into 100k
-inline constexpr double kVcfModLoad = 1.0;
-
-// Sweep of the ENV slider of the VCF at its top, in octaves: the envelope's
-// peak times the scale above. The peak is not read from the diagram but
-// follows from the attack, which charges C59 towards the supply and by the
-// specification takes 4 s to the peak with the 4.7 s time constant: the
-// peak is at 15 V / 1.75 = 8.6 V. With the tolerances of the slider and the
-// rounded specification this is good to about two octaves.
-inline constexpr float kVcfEnvOctaves = 12.5f;
+inline constexpr double kVcfModLoad = 1.0; // 100k slider into 100k
 
 // ---- Measured on Softube's Model 82 ----------------------------------------
 // What the documents do not give, taken from another model of the instrument
@@ -124,6 +114,22 @@ inline constexpr float kLeverVcfOctaves = 0.97f;
 inline constexpr float kNoiseLevel = 4.5f;
 // Pulse width at the top of the slider (the specification says "50% ~ 0%").
 inline constexpr float kMinPulseWidth = 0.007f;
+
+// The FREQ slider: the oscillating filter's pitch was read at eight places
+// of the slider. A loaded slider fits them within a twentieth of an octave,
+// with a load close to the diagram's 100k into 200k (0.5). The span is wider
+// than the specified 10 Hz to 20 kHz: 3.3 Hz at the bottom and, on paper,
+// 38 kHz at the top, where the filter itself sets the limit.
+inline constexpr double kVcfFreqLoad = 0.6;
+inline constexpr float kVcfFreqOctaves = 13.5f;
+inline constexpr float kVcfFreqZeroHz = 3.3f;
+// Sweep of the ENV slider of the VCF at its top, in octaves; the slider
+// works in proportion. (The diagram, by way of the attack time, had pointed
+// to 12.5 octaves, give or take two.)
+inline constexpr float kVcfEnvOctaves = 8.4f;
+// The key at which the KYBD slider leaves the cutoff where it is, as a MIDI
+// note: two octaves below the keyboard's lowest C.
+inline constexpr int kKeyFollowZero = 36;
 
 // ---- Chosen ---------------------------------------------------------------
 

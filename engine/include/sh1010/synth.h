@@ -380,7 +380,7 @@ class Synth {
         extInc_ = extHz_ / fs_;
         for (auto& voice : voices_) voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
 
-        cutoffTarget_ = static_cast<float>(cal::loaded(panel.cutoff, cal::kVcfFreqLoad)) * std::log2(cal::kCutoffMaxHz / cal::kCutoffMinHz);
+        cutoffTarget_ = static_cast<float>(cal::loaded(panel.cutoff, cal::kVcfFreqLoad)) * cal::kVcfFreqOctaves;
         resonanceTarget_ = panel.resonance * cal::kResonanceMax;
         widthTarget_ = panel.pulseWidth;
         volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain;
@@ -392,7 +392,7 @@ class Synth {
 
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
         vcfModOct_ = static_cast<float>(cal::loaded(cal::taperA(panel.vcfMod), cal::kVcfModLoad)) * cal::kVcfModOctaves;
-        vcfEnvOct_ = static_cast<float>(cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad)) * cal::kVcfEnvOctaves;
+        vcfEnvOct_ = panel.vcfEnv * cal::kVcfEnvOctaves;
         // The lever closes a switch in the instrument: half way counts as pushed.
         const float pushed = panel.leverSwitch ? (modLever_ >= 0.5f ? 1.0f : 0.0f) : modLever_;
         const float lever = pushed * panel.lfoMod;
@@ -403,8 +403,8 @@ class Synth {
                        + bender_ * panel.bendVco * cal::kBendVcoSemis;
         a4Hz_ = std::clamp(static_cast<double>(panel.masterTune), static_cast<double>(cal::kMasterTuneMinHz), static_cast<double>(cal::kMasterTuneMaxHz));
 
-        // The time is the pot's travel squared, read as four time constants.
-        const double glideSec = cal::kPortamentoMaxSec * panel.portamentoTime * panel.portamentoTime;
+        // The time follows the pot's taper, read as four time constants.
+        const double glideSec = cal::kPortamentoMaxSec * cal::taperA(panel.portamentoTime);
         glide_ = glideSec < 1.0e-4 ? 1.0 : 1.0 - std::exp(-4.0 / (glideSec * fs_));
     }
 
@@ -562,9 +562,9 @@ class Synth {
             mix -= voice.dc;
 
             // VCF
-            const float octaves = cutoffBase + env * vcfEnvOct_ + panel.vcfKybd * (cv - static_cast<float>(cal::kLowestC)) / 12.0f
+            const float octaves = cutoffBase + env * vcfEnvOct_ + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
                                   + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves;
-            const double cutoffHz = std::clamp(static_cast<double>(cal::kCutoffMinHz) * std::exp2(static_cast<double>(octaves)), 5.0, maxHz);
+            const double cutoffHz = std::clamp(static_cast<double>(cal::kVcfFreqZeroHz) * std::exp2(static_cast<double>(octaves)), 2.0, maxHz);
             const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_);
 
             // VCA
