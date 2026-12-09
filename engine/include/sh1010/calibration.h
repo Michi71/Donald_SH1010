@@ -220,6 +220,17 @@ inline constexpr float kVcfEnvFullOctaves = 12.5f;
 // octaves; the slider's curve there is not followed.
 inline constexpr float kVelocityEnvOctaves = 9.5f;
 
+// ---- Beyond the SH-101: chosen -------------------------------------------------
+
+// The second LFO at the top of its sliders: an octave each way on the pitch
+// (by the slider's square), four octaves each way on the cutoff.
+inline constexpr float kLfo2VcoSemis = 12.0f;
+inline constexpr float kLfo2VcfOctaves = 4.0f;
+// MPE: the timbre controller (74) moves the cutoff this far each way.
+inline constexpr float kMpeTimbreOctaves = 3.0f;
+// MPE: the reach of a note's own pitch bend, in semitones (the usual 48).
+inline constexpr float kMpeBendSemis = 48.0f;
+
 // The VCA in GATE mode follows the gate through a short RC.
 inline constexpr float kGateAttackSec = 0.001f;
 inline constexpr float kGateReleaseSec = 0.004f;

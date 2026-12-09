@@ -10,6 +10,8 @@
 #include <vector>
 
 #include <sh1010/doubling.h>
+#include <sh1010/effects.h>
+#include <sh1010/scala.h>
 #include <sh1010/synth.h>
 
 using namespace sh1010;
@@ -861,4 +863,181 @@ TEST_CASE("shuffle delays every second step, and the gate length sets how long a
     const auto shortSteps = run(0.0f, 0.2f);
     REQUIRE(shortSteps.second.size() >= 4);
     CHECK(shortSteps.second[2] == Approx(20.0).margin(2.0));
+}
+
+// ---- Beyond the SH-101: more to shape the sound with ------------------------
+
+TEST_CASE("the filter can follow an envelope of its own", "[voice][modern]") {
+    const auto pitch = [](bool own) {
+        auto synth = plainSynth();
+        synth.panel.sawLevel = 0.0f;
+        synth.panel.resonance = 1.0f;
+        synth.panel.cutoff = 0.3f;
+        synth.panel.sustain = 1.0f; // the panel's envelope stays up
+        synth.panel.vcfEnv = 0.5f;
+        synth.panel.filterEnv = own;
+        synth.panel.filterAttack = 0.0f;
+        synth.panel.filterDecay = 0.1f;
+        synth.panel.filterSustain = 0.0f; // its own has run down after a second
+        synth.noteOn(60);
+        render(synth, 1.5);
+        return frequency(render(synth, 1.0));
+    };
+    CHECK(std::log2(pitch(false) / pitch(true)) == Approx(0.4 * cal::kVcfEnvOctaves).margin(0.1));
+}
+
+TEST_CASE("the second LFO reaches pitch, cutoff and pulse width", "[voice][modern]") {
+    auto synth = plainSynth();
+    synth.panel.lfo2Rate = 0.5f;
+    synth.panel.lfo2Wave = Lfo2Wave::Square;
+    synth.panel.lfo2Vco = 0.5f; // a quarter of an octave each way
+    synth.noteOn(69);
+    CHECK(sway(render(synth, 3.0)) == Approx(6.0).margin(0.4));
+
+    const auto level = [](float toVcf, float toPw) {
+        auto voice = plainSynth();
+        voice.panel.sawLevel = 0.0f;
+        voice.panel.pulseLevel = 1.0f;
+        voice.panel.cutoff = toVcf > 0.0f ? 0.5f : 1.0f;
+        voice.panel.lfo2Rate = 0.3f;
+        voice.panel.lfo2Vcf = toVcf;
+        voice.panel.lfo2Pw = toPw;
+        voice.noteOn(57);
+        render(voice, 0.2);
+        std::vector<float> levels;
+        for (int i = 0; i < 40; ++i) levels.push_back(rms(render(voice, 0.05)));
+        return *std::max_element(levels.begin(), levels.end()) / *std::min_element(levels.begin(), levels.end());
+    };
+    CHECK(level(0.0f, 0.0f) < 1.05f);
+    CHECK(level(0.5f, 0.0f) > 1.5f);
+    CHECK(level(0.0f, 1.0f) > 1.1f);
+}
+
+TEST_CASE("the high-pass takes the bottom away", "[voice][modern]") {
+    const auto level = [](float highPass) {
+        auto synth = plainSynth();
+        synth.panel.sawLevel = 0.0f;
+        synth.panel.subLevel = 1.0f; // a square at 55 Hz
+        synth.panel.cutoff = 0.5f;   // and little above it
+        synth.panel.highPass = highPass;
+        synth.noteOn(57);
+        render(synth, 0.3);
+        return rms(render(synth, 0.5));
+    };
+    CHECK(level(0.3f) < level(0.0f));
+    CHECK(level(1.0f) < 0.1f * level(0.0f));
+}
+
+TEST_CASE("the unison's width puts a side signal between the channels", "[voice][modern]") {
+    const auto side = [](Assign assign, float width, float drive) {
+        auto synth = plainSynth();
+        synth.panel.assign = assign;
+        synth.panel.unisonWidth = width;
+        synth.panel.drive = drive;
+        std::vector<float> out(48000), between(48000);
+        synth.render(out.data(), 480, between.data());
+        synth.noteOn(57);
+        synth.render(out.data(), 48000, between.data());
+        return std::pair<float, float>{rms(out), rms(between)};
+    };
+    const auto wide = side(Assign::Unison, 1.0f, 0.0f);
+    CHECK(wide.second > 0.2f * wide.first);
+    CHECK(side(Assign::Unison, 0.0f, 0.0f).second == 0.0f);
+    CHECK(side(Assign::Mono, 1.0f, 0.0f).second == 0.0f);
+    CHECK(side(Assign::Unison, 1.0f, 0.5f).second == 0.0f); // the overdrive works on the sum
+    CHECK(side(Assign::Unison, 0.0f, 0.0f).first == Approx(wide.first).epsilon(0.01)); // the middle is not changed by it
+}
+
+TEST_CASE("MPE: a note takes bend, pressure and timbre from its own channel", "[voice][modern]") {
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Poly;
+    synth.panel.mpe = true;
+    render(synth, 0.01);
+    synth.setChannelBend(2, 12.0f);
+    synth.noteOn(69, 1.0f, 2);
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 0.5)) == Approx(880.0).epsilon(0.002));
+    synth.noteOff(69);
+    render(synth, 0.3);
+    synth.noteOn(69, 1.0f, 3); // another channel: not bent
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 0.5)) == Approx(440.0).epsilon(0.002));
+    synth.panel.mpe = false;
+    synth.noteOff(69);
+    render(synth, 0.3);
+    synth.noteOn(69, 1.0f, 2); // without MPE the channel's bend is not heard
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 0.5)) == Approx(440.0).epsilon(0.002));
+
+    const auto level = [](float pressure, float timbre) {
+        auto voice = plainSynth();
+        voice.panel.mpe = true;
+        voice.panel.cutoff = 0.5f;
+        voice.panel.pressureToVca = 1.0f;
+        voice.setChannelPressure(4, pressure);
+        voice.setChannelTimbre(4, timbre);
+        voice.noteOn(57, 1.0f, 4);
+        render(voice, 0.3);
+        return rms(render(voice, 0.3));
+    };
+    CHECK(level(0.0f, 0.0f) < 0.01f); // no pressure: silent
+    CHECK(level(1.0f, 1.0f) > 1.3f * level(1.0f, -1.0f)); // the timbre opens the filter
+}
+
+TEST_CASE("a Scala scale retunes the keys from middle C", "[voice][modern]") {
+    std::array<float, 128> offsets{};
+    offsets.fill(9.0f);
+    CHECK_FALSE(parseScala("not a scale", offsets));
+    CHECK_FALSE(parseScala("! comment\nname\n3\n100.0\n", offsets));
+    CHECK(offsets[60] == 9.0f); // left alone
+    REQUIRE(parseScala("! five equal steps\r\nfive\r\n 5\r\n!\r\n 240.0\r\n 480.0 cents\r\n 720.\r\n 960.0\r\n 2/1\r\n", offsets));
+    CHECK(offsets[60] == 0.0f);
+    CHECK(offsets[61] == Approx(1.4f));
+    CHECK(offsets[65] == Approx(7.0f));  // five keys up: an octave
+    CHECK(offsets[55] == Approx(-7.0f)); // and down
+    CHECK(offsets[59] == Approx(-1.4f));
+    REQUIRE(parseScala("just fifth and octave\n2\n3/2\n2\n", offsets));
+    CHECK(offsets[61] == Approx(7.01955f - 1.0f).margin(1.0e-4));
+
+    REQUIRE(parseScala("five\n5\n240.\n480.\n720.\n960.\n2/1\n", offsets));
+    auto synth = plainSynth();
+    synth.setTuning(offsets.data());
+    synth.noteOn(65);
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 0.5)) == Approx(523.25).epsilon(0.002));
+    synth.noteOff(65);
+    synth.setTuning(nullptr);
+    render(synth, 0.3);
+    synth.noteOn(65);
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 0.5)) == Approx(349.23).epsilon(0.002));
+}
+
+TEST_CASE("chorus and delay pass the signal untouched when off", "[voice][modern]") {
+    std::vector<float> left(24000), right(24000);
+    const auto fill = [&] {
+        for (size_t i = 0; i < left.size(); ++i) left[i] = right[i] = std::sin(0.05f * static_cast<float>(i)) * (i < 2400 ? 1.0f : 0.0f);
+    };
+    Chorus chorus;
+    chorus.prepare(48000.0);
+    Delay delay;
+    delay.prepare(48000.0);
+    fill();
+    const auto dry = left;
+    chorus.process(left.data(), right.data(), 24000, 0);
+    delay.process(left.data(), right.data(), 24000, 0.1, 0.5f, 0.0f);
+    CHECK(left == dry);
+    CHECK(right == dry);
+
+    chorus.process(left.data(), right.data(), 24000, 1);
+    CHECK(left != right); // the two channels are swept in opposite phase
+
+    fill();
+    delay.reset();
+    delay.process(left.data(), right.data(), 24000, 0.1, 0.5f, 1.0f); // the burst of 50 ms comes back after 100, and again
+    const auto part = [&](size_t from) { return rms(std::vector<float>(left.begin() + static_cast<long>(from), left.begin() + static_cast<long>(from + 2400))); };
+    CHECK(part(2400) < 0.01f);
+    CHECK(part(9600) > 0.1f);  // the last two thirds of the mix have glided in
+    CHECK(part(14400) > 0.02f);
+    CHECK(part(14400) < part(9600));
 }

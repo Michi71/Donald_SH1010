@@ -129,6 +129,26 @@ Layout createLayout() {
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{id::tempo, 1}, "Tempo", juce::NormalisableRange<float>(40.0f, 240.0f, 0.1f), 120.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(value, 1) + " BPM"; })));
+
+    // Beyond the SH-101: more to shape the sound with.
+    button(layout, id::filterEnv, "Filter Envelope");
+    slider(layout, id::filterAttack, "Filter Attack", 0.0f);
+    slider(layout, id::filterDecay, "Filter Decay", 0.5f);
+    slider(layout, id::filterSustain, "Filter Sustain", 0.5f);
+    slider(layout, id::filterRelease, "Filter Release", 0.3f);
+    slider(layout, id::lfo2Rate, "LFO 2 Rate", 0.5f);
+    choice(layout, id::lfo2Wave, "LFO 2 Wave", {"Triangle", "Square", "Saw", "Random"}, 0);
+    slider(layout, id::lfo2Vco, "LFO 2 > VCO", 0.0f);
+    slider(layout, id::lfo2Vcf, "LFO 2 > VCF", 0.0f);
+    slider(layout, id::lfo2Pw, "LFO 2 > Pulse Width", 0.0f);
+    slider(layout, id::highPass, "High Pass", 0.0f);
+    slider(layout, id::unisonWidth, "Unison Width", 0.0f);
+    choice(layout, id::chorus, "Chorus", {"Off", "I", "II", "I+II"}, 0);
+    slider(layout, id::delayTime, "Delay Time", 0.5f);
+    choice(layout, id::delaySync, "Delay Sync", {"Off", "1/4", "1/8.", "1/8", "1/8T", "1/16"}, 0);
+    slider(layout, id::delayFeedback, "Delay Feedback", 0.3f);
+    slider(layout, id::delayMix, "Delay Mix", 0.0f);
+    button(layout, id::mpe, "MPE");
     return layout;
 }
 
@@ -180,7 +200,12 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       velToEnv_(state.getRawParameterValue(id::velToEnv)), polyVoices_(state.getRawParameterValue(id::polyVoices)),
       unisonVoices_(state.getRawParameterValue(id::unisonVoices)), unisonDetune_(state.getRawParameterValue(id::unisonDetune)),
       arpOctaves_(state.getRawParameterValue(id::arpOctaves)), shuffle_(state.getRawParameterValue(id::shuffle)),
-      gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)) {}
+      gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)) {
+    static constexpr const char* ids[18] = {id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease, id::lfo2Rate,
+                                            id::lfo2Wave,  id::lfo2Vco,      id::lfo2Vcf,     id::lfo2Pw,        id::highPass,      id::unisonWidth,
+                                            id::chorus,    id::delayTime,    id::delaySync,   id::delayFeedback, id::delayMix,      id::mpe};
+    for (size_t i = 0; i < 18; ++i) more_[i] = state.getRawParameterValue(ids[i]);
+}
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
     using namespace sh1010;
@@ -250,6 +275,19 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.arpOctaves = index(arpOctaves_) + 1;
     panel.shuffle = shuffle_->load();
     panel.gateLength = std::max(0.05f, gateLength_->load()); // at the top the steps run into each other
+    panel.filterEnv = more_[0]->load() > 0.5f;
+    panel.filterAttack = more_[1]->load();
+    panel.filterDecay = more_[2]->load();
+    panel.filterSustain = more_[3]->load();
+    panel.filterRelease = more_[4]->load();
+    panel.lfo2Rate = more_[5]->load();
+    panel.lfo2Wave = static_cast<sh1010::Lfo2Wave>(index(more_[6]));
+    panel.lfo2Vco = more_[7]->load();
+    panel.lfo2Vcf = more_[8]->load();
+    panel.lfo2Pw = more_[9]->load();
+    panel.highPass = more_[10]->load();
+    panel.unisonWidth = more_[11]->load();
+    panel.mpe = more_[17]->load() > 0.5f;
 }
 
 } // namespace sh1010plug

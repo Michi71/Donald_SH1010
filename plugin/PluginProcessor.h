@@ -9,6 +9,7 @@
 #include <atomic>
 
 #include <sh1010/doubling.h>
+#include <sh1010/effects.h>
 #include <sh1010/synth.h>
 
 #include "Parameters.h"
@@ -74,6 +75,13 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     void editSequence(const Sequence& sequence);
     int playPosition() const noexcept { return playPosition_.load(std::memory_order_relaxed); } // -1 while it does not play
 
+    // ---- Microtuning: a scale file of the Scala format (.scl) ---------------
+    // Middle C is the scale's first degree and keeps its pitch. False when
+    // the text is not a scale; the tuning in use stays then.
+    bool loadTuning(const juce::String& scalaText, const juce::String& name);
+    void clearTuning(); // back to equal temperament
+    juce::String tuningName() const; // empty: equal temperament
+
     // ---- For the panel's lamps -------------------------------------------
     bool gateLamp() const noexcept { return gate_.load(std::memory_order_relaxed); }
     bool clockLamp() const noexcept { return clock_.load(std::memory_order_relaxed); }
@@ -106,7 +114,13 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
 
     sh1010::Synth synth_;
     sh1010::Doubling doubling_;
-    std::array<float, 512> right_{}; // the second channel when the host gives one only
+    sh1010::Chorus chorus_;
+    sh1010::Delay delay_;
+    juce::AudioBuffer<float> scratch_; // the unison's side signal, and a second channel when the host gives one only
+
+    juce::String tuningText_, tuningName_; // message thread, guarded by memoryLock_
+    std::array<float, 128> pendingTuning_{};
+    int tuningPending_ = 0; // 1: set, 2: clear; guarded by sequenceLock_
     sh1010plug::PanelReader reader_;
 
     juce::SpinLock sequenceLock_;

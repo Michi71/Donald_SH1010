@@ -101,6 +101,25 @@ inline constexpr const char* arpOctaves = "arpOctaves";
 inline constexpr const char* shuffle = "shuffle";
 inline constexpr const char* gateLength = "gateLength";
 inline constexpr const char* tempo = "tempo";
+// Beyond the SH-101: more to shape the sound with
+inline constexpr const char* filterEnv = "filterEnv";
+inline constexpr const char* filterAttack = "filterAttack";
+inline constexpr const char* filterDecay = "filterDecay";
+inline constexpr const char* filterSustain = "filterSustain";
+inline constexpr const char* filterRelease = "filterRelease";
+inline constexpr const char* lfo2Rate = "lfo2Rate";
+inline constexpr const char* lfo2Wave = "lfo2Wave";
+inline constexpr const char* lfo2Vco = "lfo2Vco";
+inline constexpr const char* lfo2Vcf = "lfo2Vcf";
+inline constexpr const char* lfo2Pw = "lfo2Pw";
+inline constexpr const char* highPass = "highPass";
+inline constexpr const char* unisonWidth = "unisonWidth";
+inline constexpr const char* chorus = "chorus";
+inline constexpr const char* delayTime = "delayTime";
+inline constexpr const char* delaySync = "delaySync";
+inline constexpr const char* delayFeedback = "delayFeedback";
+inline constexpr const char* delayMix = "delayMix";
+inline constexpr const char* mpe = "mpe";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -116,6 +135,9 @@ inline constexpr const char* kPatchParameters[] = {
     id::fmPulse,  id::fmSaw,    id::fmSub,       id::fmNoise,        id::fmAmount,   id::filter12,  id::lfoInvert,   id::lfoKeyTrigger,
     id::vcoModSnap, id::envFull, id::velToEnv,
     id::polyVoices, id::unisonVoices, id::unisonDetune, id::arpOctaves, id::shuffle, id::gateLength,
+    id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease,
+    id::lfo2Rate, id::lfo2Wave, id::lfo2Vco, id::lfo2Vcf, id::lfo2Pw, id::highPass, id::unisonWidth,
+    id::chorus, id::delayTime, id::delaySync, id::delayFeedback, id::delayMix,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -136,6 +158,12 @@ class PanelReader {
     void read(sh1010::Panel& panel) const noexcept;
     int clockSource() const noexcept { return static_cast<int>(clockSource_->load() + 0.5f); } // 0 LFO, 1 host, 2 own tempo
     double tempo() const noexcept { return static_cast<double>(tempo_->load()); }
+    bool mpe() const noexcept { return more_[17]->load() > 0.5f; }
+    int chorus() const noexcept { return static_cast<int>(more_[12]->load() + 0.5f); }
+    float delayTime() const noexcept { return more_[13]->load(); }
+    int delaySync() const noexcept { return static_cast<int>(more_[14]->load() + 0.5f); }
+    float delayFeedback() const noexcept { return more_[15]->load(); }
+    float delayMix() const noexcept { return more_[16]->load(); }
     int clockDivision() const noexcept { return static_cast<int>(clockDivision_->load() + 0.5f); }
     int lfoSync() const noexcept { return static_cast<int>(lfoSync_->load() + 0.5f); }
     float doubling() const noexcept { return doubling_->load(); }
@@ -207,6 +235,7 @@ class PanelReader {
     std::atomic<float>* shuffle_;
     std::atomic<float>* gateLength_;
     std::atomic<float>* tempo_;
+    std::atomic<float>* more_[18]; // filterEnv ... mpe, in the order of their ids
 };
 
 } // namespace sh1010plug

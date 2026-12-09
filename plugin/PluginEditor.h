@@ -68,6 +68,12 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     juce::Slider velToEnv_;
     juce::ComboBox polyVoices_, unisonVoices_, arpMode_, arpOctaves_;
     juce::Slider unisonDetune_, shuffle_, gateLength_, tempo_;
+    juce::ToggleButton filterEnv_{"FILTER ENV"}, mpe_{"MPE"};
+    std::array<juce::Slider, 13> more_; // filter ADSR, high pass, width; LFO 2 rate and depths; delay time, feedback, mix
+    juce::ComboBox chorus_, lfo2Wave_, delaySync_;
+    juce::TextButton loadTuning_{"TUNING"};
+    juce::String tuningShown_;
+    void chooseTuning();
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments_;

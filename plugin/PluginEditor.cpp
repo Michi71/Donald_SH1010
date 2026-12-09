@@ -18,7 +18,7 @@ constexpr int kFader = 46;
 constexpr int kUpperBody = 214;
 constexpr int kLowerBody = 150;
 constexpr int kKeyboardHeight = 112;
-constexpr int kStripHeight = 128;
+constexpr int kStripHeight = 188;
 constexpr int kUpperY = kTitleHeight + kStripHeight;
 constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
 constexpr int kStepsY = kLowerY + kHeader + kLowerBody + 10;
@@ -158,6 +158,10 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     loadPatch_.setTooltip("Load a patch or pattern file of the Roland SH-01A (.PRM)");
     loadPatch_.setBounds(kWidth - kMargin - 300, 12, 104, 24);
     loadPatch_.onClick = [this] { loadPatch(); };
+    loadTuning_.setTooltip("Microtuning: load a scale file of the Scala format (.scl), or return to equal temperament");
+    loadTuning_.setBounds(kWidth - kMargin - 520, 12, 210, 24);
+    loadTuning_.onClick = [this] { chooseTuning(); };
+    addAndMakeVisible(loadTuning_);
     addAndMakeVisible(loadPatch_);
 
     setSize(kWidth, kHeight);
@@ -360,7 +364,64 @@ void DonaldSH1010Editor::buildStrip() {
     tempo_.setTooltip("The tempo of arpeggio and sequencer in BPM, with the clock's SOURCE on TEMPO; STEP sets the note value");
     number(tempo_, id::tempo, 96);
     jassert(x <= kWidth);
+
+    // ---- The fifth and sixth row: more to shape the sound with
+    x = kMargin;
+    y += height + 4;
+    filterEnv_.setTooltip("The VCF follows an envelope of its own, with the four sliders beside; the panel's ENV keeps the VCA");
+    toggle(filterEnv_, id::filterEnv, 100);
+    bar("A", 14, more_[0], id::filterAttack, "Attack of the filter's envelope");
+    bar("D", 14, more_[1], id::filterDecay, "Decay of the filter's envelope");
+    bar("S", 14, more_[2], id::filterSustain, "Sustain of the filter's envelope");
+    bar("R", 14, more_[3], id::filterRelease, "Release of the filter's envelope");
+    x += 6;
+    bar("HIGH PASS", 68, more_[4], id::highPass, "A high-pass after the VCA: off at the bottom, then 20 Hz to 2.5 kHz");
+    bar("UNI WIDTH", 68, more_[5], id::unisonWidth, "The unison's voices spread between left and right (closes as DRIVE comes up)");
+    label("CHORUS", 54);
+    chorus_.setTooltip("A stereo chorus behind the voice");
+    combo(chorus_, id::chorus, {"OFF", "I", "II", "I+II"}, 74);
+    x += 6;
+    mpe_.setTooltip("MPE: on the MIDI channels above the first, pitch bend (48 semitones), pressure and controller 74 belong to the single note");
+    toggle(mpe_, id::mpe, 60);
     jassert(x <= kWidth);
+
+    x = kMargin;
+    y += height + 4;
+    label("LFO 2", 44);
+    bar("RATE", 36, more_[6], id::lfo2Rate, "Rate of the second LFO: 0.1 to 30 Hz, as the first");
+    lfo2Wave_.setTooltip("Waveform of the second LFO");
+    combo(lfo2Wave_, id::lfo2Wave, {"TRIANGLE", "SQUARE", "SAW", "RANDOM"}, 100);
+    bar("VCO", 30, more_[7], id::lfo2Vco, "The second LFO on the pitch, up to an octave each way");
+    bar("VCF", 30, more_[8], id::lfo2Vcf, "The second LFO on the cutoff, up to four octaves each way");
+    bar("PW", 24, more_[9], id::lfo2Pw, "The second LFO on the pulse width");
+    x += 6;
+    label("DELAY", 46);
+    bar("TIME", 34, more_[10], id::delayTime, "The delay time, 20 ms to 1.5 s; rests while SYNC is on");
+    delaySync_.setTooltip("The delay time as a note value of the tempo (the own TEMPO, or the host's)");
+    combo(delaySync_, id::delaySync, {"OFF", "1/4", "1/8.", "1/8", "1/8T", "1/16"}, 74);
+    bar("FB", 22, more_[11], id::delayFeedback, "How much of the delay goes round again");
+    bar("MIX", 30, more_[12], id::delayMix, "The level of the delay; off at the bottom");
+    jassert(x <= kWidth);
+    jassert(x <= kWidth);
+}
+
+void DonaldSH1010Editor::chooseTuning() {
+    juce::PopupMenu menu;
+    menu.addItem(1, "Load a scale (.scl) ...");
+    menu.addItem(2, "Equal temperament", true, processor_.tuningName().isEmpty());
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(loadTuning_), [this](int choice) {
+        if (choice == 2) processor_.clearTuning();
+        if (choice != 1) return;
+        patchChooser_ = std::make_unique<juce::FileChooser>("Load a Scala scale", juce::File(), "*.scl;*.SCL");
+        patchChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                   [this](const juce::FileChooser& chooser) {
+                                       const auto file = chooser.getResult();
+                                       if (!file.existsAsFile()) return; // cancelled
+                                       if (!processor_.loadTuning(file.loadFileAsString(), file.getFileNameWithoutExtension()))
+                                           juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Tuning",
+                                                                                  file.getFileName() + " is not a scale of the Scala format.");
+                                   });
+    });
 }
 
 void DonaldSH1010Editor::loadPatch() {
@@ -425,6 +486,10 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
 }
 
 void DonaldSH1010Editor::timerCallback() {
+    if (const auto tuning = processor_.tuningName(); tuning != tuningShown_ || loadTuning_.getButtonText() == "TUNING") {
+        tuningShown_ = tuning;
+        loadTuning_.setButtonText("TUNING: " + (tuning.isEmpty() ? juce::String("EQUAL") : tuning.toUpperCase()));
+    }
     // A program change or the host may have moved the memory's selection.
     if (const int patch = processor_.currentPatch() + 1; patch != patchSlot_.getSelectedId()) patchSlot_.setSelectedId(patch, juce::dontSendNotification);
     if (const int pattern = processor_.currentPattern() + 1; pattern != patternSlot_.getSelectedId())

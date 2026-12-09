@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "PluginProcessor.h"
 
+#include <sh1010/scala.h>
+
 #include "PluginEditor.h"
 
 namespace {
@@ -42,6 +44,8 @@ DonaldSH1010Processor::DonaldSH1010Processor()
       apvts(*this, nullptr, "DonaldSH1010", sh1010plug::createLayout()), reader_(apvts) {
     synth_.prepare(44100.0);
     doubling_.prepare(44100.0);
+    chorus_.prepare(44100.0);
+    delay_.prepare(44100.0);
     patches_.fill(panelValues()); // every slot starts as the panel's defaults
     startTimerHz(50);
 }
@@ -78,6 +82,35 @@ void DonaldSH1010Processor::setSequence(const Sequence& sequence) {
     pendingSequence_ = sequence;
     sequencePending_ = true;
     pendingKeepsPosition_ = false;
+}
+
+bool DonaldSH1010Processor::loadTuning(const juce::String& scalaText, const juce::String& name) {
+    std::array<float, 128> offsets{};
+    if (!sh1010::parseScala(scalaText.toStdString(), offsets)) return false;
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        tuningText_ = scalaText;
+        tuningName_ = name.isEmpty() ? juce::String("scale") : name;
+    }
+    const juce::SpinLock::ScopedLockType lock(sequenceLock_);
+    pendingTuning_ = offsets;
+    tuningPending_ = 1;
+    return true;
+}
+
+void DonaldSH1010Processor::clearTuning() {
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        tuningText_.clear();
+        tuningName_.clear();
+    }
+    const juce::SpinLock::ScopedLockType lock(sequenceLock_);
+    tuningPending_ = 2;
+}
+
+juce::String DonaldSH1010Processor::tuningName() const {
+    const juce::ScopedLock lock(memoryLock_);
+    return tuningName_;
 }
 
 DonaldSH1010Processor::Sequence DonaldSH1010Processor::sequence() {
@@ -137,10 +170,13 @@ void DonaldSH1010Processor::applyMidiControls() {
     controlFifo_.finishedRead(size1 + size2);
 }
 
-void DonaldSH1010Processor::prepareToPlay(double sampleRate, int) {
+void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     reader_.read(synth_.panel);
     synth_.prepare(sampleRate);
     doubling_.prepare(sampleRate);
+    chorus_.prepare(sampleRate);
+    delay_.prepare(sampleRate);
+    scratch_.setSize(2, juce::jmax(64, samplesPerBlock));
     keyboardState.reset();
 }
 
@@ -150,10 +186,20 @@ bool DonaldSH1010Processor::isBusesLayoutSupported(const BusesLayout& layouts) c
 }
 
 void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
+    // MPE: on the channels above the first, bend, pressure and controller 74
+    // belong to the note that is played there.
+    const int channel = message.getChannel() - 1;
+    const bool ofNote = reader_.mpe() && channel > 0;
     if (message.isNoteOn()) {
-        synth_.noteOn(message.getNoteNumber(), message.getFloatVelocity());
+        synth_.noteOn(message.getNoteNumber(), message.getFloatVelocity(), juce::jmax(0, channel));
     } else if (message.isNoteOff()) {
         synth_.noteOff(message.getNoteNumber());
+    } else if (ofNote && message.isPitchWheel()) {
+        synth_.setChannelBend(channel, static_cast<float>(message.getPitchWheelValue() - 8192) / 8192.0f * sh1010::cal::kMpeBendSemis);
+    } else if (ofNote && message.isChannelPressure()) {
+        synth_.setChannelPressure(channel, static_cast<float>(message.getChannelPressureValue()) / 127.0f);
+    } else if (ofNote && message.isControllerOfType(74)) {
+        synth_.setChannelTimbre(channel, static_cast<float>(message.getControllerValue() - 64) / 63.0f);
     } else if (message.isPitchWheel()) {
         synth_.setBender(static_cast<float>(message.getPitchWheelValue() - 8192) / 8192.0f);
     } else if (message.isControllerOfType(1)) { // modulation wheel: the bender pushed away
@@ -200,6 +246,10 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
             synth_.cpu().setKeyShift(pendingSequence_.keyShift);
             sequencePending_ = false;
         }
+        if (lock.isLocked() && tuningPending_ != 0) {
+            synth_.setTuning(tuningPending_ == 1 ? pendingTuning_.data() : nullptr);
+            tuningPending_ = 0;
+        }
     }
 
     reader_.read(synth_.panel);
@@ -235,29 +285,38 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         synth_.setLfoSync(false, 0.0);
     }
 
+    scratch_.setSize(2, numSamples, false, false, true);
     float* out = buffer.getWritePointer(0);
+    float* side = scratch_.getWritePointer(0);
+    float* right = numChannels >= 2 ? buffer.getWritePointer(1) : scratch_.getWritePointer(1);
     int position = 0;
     for (const auto meta : midi) {
         const int at = juce::jlimit(0, numSamples, meta.samplePosition);
         if (at > position) {
-            synth_.render(out + position, at - position);
+            synth_.render(out + position, at - position, side + position);
             position = at;
         }
         handleMidi(meta.getMessage());
     }
-    if (numSamples > position) synth_.render(out + position, numSamples - position);
+    if (numSamples > position) synth_.render(out + position, numSamples - position, side + position);
 
-    // DOUBLING makes two channels of the one voice; a single output gets their sum.
-    const float doubling = reader_.doubling();
+    // Two channels: DOUBLING makes them of the one voice, the unison's width
+    // lies between them, then chorus and delay. A single output gets their sum.
+    doubling_.process(out, out, right, numSamples, reader_.doubling());
+    for (int i = 0; i < numSamples; ++i) {
+        out[i] += side[i];
+        right[i] -= side[i];
+    }
+    chorus_.process(out, right, numSamples, reader_.chorus());
+    static constexpr double beats[] = {0.0, 1.0, 0.75, 0.5, 1.0 / 3.0, 0.25};
+    const int delaySync = juce::jlimit(0, 5, reader_.delaySync());
+    const double delayBpm = reader_.clockSource() == 2 ? reader_.tempo() : bpm; // the instrument's own tempo, or the host's
+    const double delaySeconds = delaySync > 0 ? beats[delaySync] * 60.0 / delayBpm : 0.02 * std::pow(75.0, static_cast<double>(reader_.delayTime()));
+    delay_.process(out, right, numSamples, delaySeconds, reader_.delayFeedback(), reader_.delayMix());
     if (numChannels >= 2) {
-        doubling_.process(out, out, buffer.getWritePointer(1), numSamples, doubling);
         for (int channel = 2; channel < numChannels; ++channel) buffer.clear(channel, 0, numSamples);
     } else {
-        for (int start = 0; start < numSamples; start += static_cast<int>(right_.size())) {
-            const int count = juce::jmin(static_cast<int>(right_.size()), numSamples - start);
-            doubling_.process(out + start, out + start, right_.data(), count, doubling);
-            for (int i = 0; i < count; ++i) out[start + i] = 0.5f * (out[start + i] + right_[static_cast<size_t>(i)]);
-        }
+        for (int i = 0; i < numSamples; ++i) out[i] = 0.5f * (out[i] + right[i]);
     }
 
     // ---- What the message thread wants to know
@@ -317,6 +376,16 @@ DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::S
 void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
     state.setProperty(kVersionProperty, kStateVersion, nullptr);
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        if (tuningText_.isEmpty()) {
+            state.removeProperty("tuning", nullptr);
+            state.removeProperty("tuningName", nullptr);
+        } else {
+            state.setProperty("tuning", tuningText_, nullptr);
+            state.setProperty("tuningName", tuningName_, nullptr);
+        }
+    }
     Sequence sequence;
     {
         const juce::SpinLock::ScopedLockType lock(sequenceLock_);
@@ -379,6 +448,8 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     if (version < 2)
         for (auto child : state)
             if (child.getProperty("id").toString() == sh1010plug::id::vcoRange) child.setProperty("value", static_cast<int>(child.getProperty("value")) + 2, nullptr);
+    if (const auto tuning = state.getProperty("tuning").toString(); tuning.isEmpty() || !loadTuning(tuning, state.getProperty("tuningName").toString()))
+        clearTuning();
     apvts.replaceState(state);
 }
 

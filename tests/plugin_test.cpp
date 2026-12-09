@@ -59,7 +59,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 73);
+    CHECK(ids.size() == 91);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -475,4 +475,41 @@ TEST_CASE("the TEMPO clock steps the sequencer, whatever the LFO does", "[plugin
 
     DonaldSH1010Processor fresh; // a new instance starts with its own tempo
     CHECK(fresh.apvts.getRawParameterValue(sh1010plug::id::clockSource)->load() == 2.0f);
+}
+
+TEST_CASE("a tuning is kept with the state, and the effects make two channels", "[plugin][modern]") {
+    DonaldSH1010Processor a;
+    CHECK(a.tuningName().isEmpty());
+    CHECK_FALSE(a.loadTuning("nothing of the kind", "x"));
+    REQUIRE(a.loadTuning("five\n5\n240.\n480.\n720.\n960.\n2/1\n", "five"));
+    CHECK(a.tuningName() == "five");
+    juce::MemoryBlock saved;
+    a.getStateInformation(saved);
+    DonaldSH1010Processor b;
+    b.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    CHECK(b.tuningName() == "five");
+    b.clearTuning();
+    b.getStateInformation(saved);
+    DonaldSH1010Processor c;
+    c.loadTuning("five\n5\n240.\n480.\n720.\n960.\n2/1\n", "five");
+    c.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    CHECK(c.tuningName().isEmpty());
+
+    const auto difference = [](int chorus) {
+        DonaldSH1010Processor p;
+        p.prepareToPlay(48000.0, 512);
+        setChoice(p, sh1010plug::id::chorus, chorus);
+        juce::AudioBuffer<float> buffer(2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 57, 1.0f), 0);
+        float sum = 0.0f;
+        for (int block = 0; block < 60; ++block) {
+            p.processBlock(buffer, midi);
+            midi.clear();
+            for (int i = 0; i < 512; ++i) sum += std::abs(buffer.getSample(0, i) - buffer.getSample(1, i));
+        }
+        return sum;
+    };
+    CHECK(difference(0) == 0.0f);
+    CHECK(difference(2) > 1.0f);
 }

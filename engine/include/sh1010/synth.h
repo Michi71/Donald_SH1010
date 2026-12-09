@@ -28,6 +28,7 @@ namespace sh1010 {
 // The last two LFO waveforms, the two lowest ranges, the assign modes and the
 // velocity curves are not in the SH-101: they follow Roland's SH-01A.
 enum class LfoWave : uint8_t { Triangle, Square, Random, Noise, Saw, ReverseSaw };
+enum class Lfo2Wave : uint8_t { Triangle, Square, Saw, Random };
 enum class Range : uint8_t { Feet64, Feet32, Feet16, Feet8, Feet4, Feet2 };
 enum class Assign : uint8_t { Mono, Unison, Poly, Chord };
 enum class VelocityCurve : uint8_t { Fixed, Light, Medium, Heavy };
@@ -107,6 +108,15 @@ struct Panel {
     int arpOctaves = 1;         // the arpeggio's walk over 1..4 octaves
     float shuffle = 0.0f;       // every second step late, by up to half a step
     float gateLength = 0.5f;    // how long a sequencer step sounds, as a part of the step
+    // Beyond the SH-101: more to shape the sound with.
+    bool filterEnv = false; // the VCF follows an envelope of its own ...
+    float filterAttack = 0.0f, filterDecay = 0.5f, filterSustain = 0.5f, filterRelease = 0.3f; // ... with these sliders
+    float lfo2Rate = 0.5f;  // a second LFO, with the first one's range ...
+    Lfo2Wave lfo2Wave = Lfo2Wave::Triangle;
+    float lfo2Vco = 0.0f, lfo2Vcf = 0.0f, lfo2Pw = 0.0f; // ... to pitch, cutoff and pulse width
+    float highPass = 0.0f;    // a high-pass after the VCA: off at the bottom, 20 Hz to 2.5 kHz
+    float unisonWidth = 0.0f; // the unison's voices spread between left and right
+    bool mpe = false;         // bend, pressure and timbre arrive per note, by its MIDI channel
     bool envFull = false;       // the ENV slider of the VCF over the filter's whole range
     float velToEnv = 0.0f;      // how far the key velocity deepens the filter's envelope
 };
@@ -204,8 +214,10 @@ class Synth {
     // set: a key pressed right after one of them changed already meets it.
     // The velocity (0..1) counts with a velocity curve or one of the velocity
     // sliders only.
-    void noteOn(int note, float velocity = 1.0f) {
+    // channel: the MIDI channel the key came on (0..15), for MPE.
+    void noteOn(int note, float velocity = 1.0f, int channel = 0) {
         applyButtons();
+        lastChannel_ = static_cast<size_t>(std::clamp(channel, 0, 15));
         if (panel.lfoKeyTrigger && cpu_.seq() != Cpu::Seq::Play) lfoRestart_ = true;
         if (assign_ == Assign::Poly) {
             polyOn(note, velocity);
@@ -230,6 +242,17 @@ class Synth {
     void setModLever(float amount) { modLever_ = std::clamp(amount, 0.0f, 1.0f); }
     // The pressure on the keys after they are down (aftertouch), 0..1.
     void setPressure(float amount) { pressureTarget_ = std::clamp(amount, 0.0f, 1.0f); }
+    // MPE: what a note's own channel says. bend in semitones, pressure 0..1,
+    // timbre -1..1 (controller 74 about its middle).
+    void setChannelBend(int channel, float semitones) { channelBend_[static_cast<size_t>(channel & 15)] = semitones; }
+    void setChannelPressure(int channel, float amount) { channelPressure_[static_cast<size_t>(channel & 15)] = std::clamp(amount, 0.0f, 1.0f); }
+    void setChannelTimbre(int channel, float amount) { channelTimbre_[static_cast<size_t>(channel & 15)] = std::clamp(amount, -1.0f, 1.0f); }
+    // Microtuning: how far each MIDI note lies from equal temperament, in
+    // semitones (128 values), or nullptr for equal temperament.
+    void setTuning(const float* offsets) {
+        tuned_ = offsets != nullptr;
+        for (size_t i = 0; i < 128; ++i) tuning_[i] = tuned_ ? offsets[i] : 0.0f;
+    }
     // The pedal at the HOLD jack.
     void setHoldPedal(bool down) { pedal_ = down; }
 
@@ -275,16 +298,27 @@ class Synth {
 
     // ---- Audio ------------------------------------------------------------
 
-    void render(float* out, int numSamples) {
+    // side: what the unison's width puts between the channels; left is
+    // out + side, right out - side. Without it the output is the SH-101's one.
+    void render(float* out, int numSamples, float* side = nullptr) {
         applyPanel();
+        const bool wide = side != nullptr && sideGain_ > 0.0f;
+        if (wide && !wasWide_) sideDecimator_.reset();
+        wasWide_ = wide;
         if (oversampling_ == 2) {
             for (int i = 0; i < numSamples; ++i) {
                 const float first = tick();
+                const float firstSide = side_;
                 out[i] = decimator_.process(first, tick());
+                if (wide) side[i] = sideDecimator_.process(firstSide, side_);
             }
         } else {
-            for (int i = 0; i < numSamples; ++i) out[i] = tick();
+            for (int i = 0; i < numSamples; ++i) {
+                out[i] = tick();
+                if (wide) side[i] = side_;
+            }
         }
+        if (side != nullptr && !wide) std::fill(side, side + numSamples, 0.0f);
     }
 
     // ---- For the panel's lamps and for tests -------------------------------
@@ -315,12 +349,16 @@ class Synth {
         Vco vco;
         Vcf vcf;
         Envelope env;
+        Envelope env2; // the filter's own, when it is switched in
         double glideCv = cal::kLowestC; // the keyboard CV after the portamento, as a note number
         double target = cal::kLowestC;
         float dc = 0.0f;
         float gateLevel = 0.0f;
         float velocity = 1.0f;
         float detune = 0.0f; // semitones
+        float pan = 0.0f;    // -1..1, the unison's place between the channels
+        size_t channel = 0;  // MPE: the MIDI channel of its key
+        float bend = 0.0f, pressure = 0.0f, timbre = 0.0f; // ... and what that channel says, smoothed
         bool gate = false;
         bool glide = false;
         bool retrigger = false;
@@ -352,6 +390,8 @@ class Synth {
         pick->target = pitch;
         pick->glide = panel.portamentoMode == Cpu::Portamento::On;
         pick->velocity = velocity;
+        pick->channel = lastChannel_;
+        pick->pan = 0.0f;
         pick->gate = pick->held = true;
         pick->age = ++age_;
     }
@@ -404,7 +444,14 @@ class Synth {
         const double lfoHz = lfoSync_ ? lfoSyncHz_ : cal::kLfoMinHz + (lfoMax - cal::kLfoMinHz) * cal::taperA(panel.lfoRate);
         lfoInc_ = lfoHz / fs_;
         extInc_ = extHz_ / fs_;
-        for (auto& voice : voices_) voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
+        for (auto& voice : voices_) {
+            voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
+            voice.env2.set(panel.filterAttack, panel.filterDecay, panel.filterSustain, panel.filterRelease, fs_);
+        }
+        lfo2Inc_ = (cal::kLfoMinHz + (cal::kLfoMaxHz - cal::kLfoMinHz) * cal::taperA(panel.lfo2Rate)) / fs_;
+        highPassCoef_ = panel.highPass > 0.0f ? coefficient(1.0 / (2.0 * kPi * 20.0 * std::exp2(7.0 * static_cast<double>(panel.highPass)))) : 0.0f;
+        // The overdrive works on the sum of the voices: with it the width closes.
+        sideGain_ = assign_ == Assign::Unison ? panel.unisonWidth * std::max(0.0f, 1.0f - 4.0f * panel.drive) : 0.0f;
 
         cutoffTarget_ = static_cast<float>(cal::loaded(panel.cutoff, cal::kVcfFreqLoad)) * cal::kVcfFreqOctaves;
         resonanceTarget_ = std::pow(panel.resonance, cal::kResonanceCurve) * cal::kResonanceMax;
@@ -470,12 +517,15 @@ class Synth {
                 const float place = count == 4 ? cal::kUnisonCents[i & 3] / cal::kUnisonCents[3]
                                                : 2.0f * static_cast<float>(i) / static_cast<float>(count - 1) - 1.0f;
                 detune = on ? place * panel.unisonDetune * 2.0f * cal::kUnisonCents[3] * 0.01f : 0.0f;
+                voice.pan = (i & 1) != 0 ? -place : place; // neighbours in pitch on opposite sides
             } else if (assign_ == Assign::Chord && i > 0 && i < 4) {
                 on = panel.chordOn[i - 1];
                 detune = static_cast<float>(panel.chordShift[i - 1]);
             }
             voice.target = cpu_.note();
             voice.detune = detune;
+            if (assign_ != Assign::Unison) voice.pan = 0.0f;
+            voice.channel = lastChannel_;
             voice.glide = cpu_.glide();
             voice.velocity = static_cast<float>(cpu_.velocity()) * (1.0f / 127.0f);
             voice.gate = on && gate;
@@ -584,16 +634,29 @@ class Synth {
         drive_ += (panel.drive - drive_) * smooth_;
         for (size_t i = 0; i < 4; ++i) level_[i] += (levelTarget_[i] - level_[i]) * smooth_;
 
+        // ---- The second LFO (not in the SH-101)
+        lfo2Phase_ += lfo2Inc_;
+        if (lfo2Phase_ >= 1.0) {
+            lfo2Phase_ -= 1.0;
+            lfo2Seed_ = lfo2Seed_ * 1664525u + 1013904223u;
+            lfo2Random_ = static_cast<float>(lfo2Seed_ >> 8) * (2.0f / 16777215.0f) - 1.0f;
+        }
+        const float phase2 = static_cast<float>(lfo2Phase_);
+        float mod2 = phase2 < 0.5f ? 4.0f * phase2 - 1.0f : 3.0f - 4.0f * phase2;
+        if (panel.lfo2Wave == Lfo2Wave::Square) mod2 = phase2 < 0.5f ? 1.0f : -1.0f;
+        if (panel.lfo2Wave == Lfo2Wave::Saw) mod2 = 2.0f * phase2 - 1.0f;
+        if (panel.lfo2Wave == Lfo2Wave::Random) mod2 = lfo2Random_;
+
         // ---- The voices
         assignVoices();
-        const float shift = pitchOffset_ + static_cast<float>(cpu_.keyShift()) + mod * vcoModSemis_ + triangle * leverVcoSemis_;
-        const float cutoffBase = cutoff_ + mod * vcfModOct_ + bendVcfOct_ + triangle * leverVcfOct_
-                                 + pressure_ * panel.pressureToVcf * cal::kPressureVcfOctaves;
-        const float pressureGain = 1.0f - panel.pressureToVca * (1.0f - pressure_);
+        const float shift = pitchOffset_ + static_cast<float>(cpu_.keyShift()) + mod * vcoModSemis_ + triangle * leverVcoSemis_
+                            + mod2 * panel.lfo2Vco * panel.lfo2Vco * cal::kLfo2VcoSemis;
+        const float cutoffBase = cutoff_ + mod * vcfModOct_ + bendVcfOct_ + triangle * leverVcfOct_ + mod2 * panel.lfo2Vcf * cal::kLfo2VcfOctaves;
+        const bool mpe = panel.mpe;
         const float fmOct = panel.fmAmount * panel.fmAmount * cal::kFilterFmOctaves;
         const double maxHz = std::min(0.45 * fs_, 28000.0);
         const bool lfoGate = panel.gateTrig == Cpu::GateTrig::Lfo;
-        float sum = 0.0f;
+        float sum = 0.0f, side = 0.0f;
         for (auto& voice : voices_) {
             // Keyboard CV and portamento (in double: a slow glide moves by
             // less than a float can resolve). It runs on while a voice rests.
@@ -611,15 +674,24 @@ class Synth {
             if (voice.retrigger) {
                 voice.retrigger = false;
                 voice.env.retrigger();
+                voice.env2.retrigger();
             }
-            const float env = voice.env.process(lfoGate ? (voice.gate && clockHigh_) : voice.gate);
+            const bool gated = lfoGate ? (voice.gate && clockHigh_) : voice.gate;
+            const float env = voice.env.process(gated);
+            const float filterEnv = panel.filterEnv ? voice.env2.process(gated) : env;
+
+            // MPE: the key's own bend, pressure and timbre; otherwise the one pressure of the channel.
+            voice.bend += ((mpe ? channelBend_[voice.channel] : 0.0f) - voice.bend) * smooth_;
+            voice.pressure += ((mpe ? channelPressure_[voice.channel] : pressure_) - voice.pressure) * smooth_;
+            voice.timbre += ((mpe ? channelTimbre_[voice.channel] : 0.0f) - voice.timbre) * smooth_;
 
             // VCO
-            const double semis = static_cast<double>(cv + shift + voice.detune);
+            const double semis = static_cast<double>(cv + shift + voice.detune + voice.bend + (tuned_ ? tuningAt(cv) : 0.0f));
             const double hz = a4Hz_ * std::exp2((semis - 69.0) / 12.0);
             float depth = width_;
             if (panel.pwmMode == PwmMode::Lfo) depth *= 0.5f + 0.5f * triangle;
             if (panel.pwmMode == PwmMode::Env) depth *= env;
+            depth = std::clamp(depth + 0.5f * mod2 * panel.lfo2Pw, 0.0f, 1.0f);
             const float width = 0.5f - (0.5f - cal::kMinPulseWidth) * depth;
             const Vco::Out vco = voice.vco.process(hz / fs_, width, panel.subMode);
 
@@ -629,7 +701,8 @@ class Synth {
             mix -= voice.dc;
 
             // VCF
-            const float octaves = cutoffBase + env * (vcfEnvOct_ + voice.velocity * panel.velToEnv * cal::kVelocityEnvOctaves) + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
+            const float octaves = cutoffBase + voice.pressure * panel.pressureToVcf * cal::kPressureVcfOctaves + voice.timbre * cal::kMpeTimbreOctaves
+                                  + filterEnv * (vcfEnvOct_ + voice.velocity * panel.velToEnv * cal::kVelocityEnvOctaves) + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
                                   + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves
                                   + fmOct * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
                                              + (panel.fmNoise ? hiss : 0.0f));
@@ -639,10 +712,20 @@ class Synth {
             // VCA
             voice.gateLevel += ((voice.gate ? 1.0f : 0.0f) - voice.gateLevel) * (voice.gate ? gateAttack_ : gateRelease_);
             const float amp = panel.vcaMode == VcaMode::Env ? env : voice.gateLevel;
-            sum += filtered * amp * velocityGain(voice.velocity);
+            const float sounding = filtered * amp * velocityGain(voice.velocity) * (1.0f - panel.pressureToVca * (1.0f - voice.pressure));
+            sum += sounding;
+            side += sounding * voice.pan;
         }
-        float out = sum * voiceGain_ * pressureGain;
+        float out = sum * voiceGain_;
+        side *= voiceGain_ * sideGain_;
+        if (highPassCoef_ > 0.0f) { // one pole, for both
+            highPassState_[0] += (out - highPassState_[0]) * highPassCoef_;
+            highPassState_[1] += (side - highPassState_[1]) * highPassCoef_;
+            out -= highPassState_[0];
+            side -= highPassState_[1];
+        }
         if (drive_ > 1.0e-4f) out = overdrive(out);
+        side_ = side * volume_;
         return out * volume_;
     }
 
@@ -669,7 +752,25 @@ class Synth {
 
     Cpu cpu_;
     std::array<Voice, kVoices> voices_{};
-    Decimator decimator_;
+    Decimator decimator_, sideDecimator_;
+    float side_ = 0.0f, sideGain_ = 0.0f;
+    bool wasWide_ = false;
+    double lfo2Phase_ = 0.0, lfo2Inc_ = 0.0;
+    uint32_t lfo2Seed_ = 0x9E3779B9u;
+    float lfo2Random_ = 0.0f;
+    float highPassCoef_ = 0.0f, highPassState_[2] = {0.0f, 0.0f};
+    size_t lastChannel_ = 0;
+    std::array<float, 16> channelBend_{}, channelPressure_{}, channelTimbre_{};
+    std::array<float, 128> tuning_{};
+    bool tuned_ = false;
+    // The tuning table between two notes, so that a glide passes through it.
+    float tuningAt(float cv) const {
+        const float clamped = std::clamp(cv, 0.0f, 127.0f);
+        const auto low = static_cast<size_t>(clamped);
+        const size_t high = low < 127 ? low + 1 : low;
+        const float part = clamped - static_cast<float>(low);
+        return tuning_[low] + (tuning_[high] - tuning_[low]) * part;
+    }
 
     double fs_ = 88200.0;
     int oversampling_ = 2;

@@ -151,6 +151,33 @@ everything as it was.
 - **GATE:** how long a sequencer step sounds: half the step at 5 as in
   the SH-101, running into the next at the top.
 
+The fifth and sixth row hold more to shape the sound with; again nothing of
+it is heard until it is switched in or turned up.
+
+- **FILTER ENV / A D S R:** the VCF follows an envelope of its own; the
+  panel's ENV keeps the VCA and the pulse width.
+- **HIGH PASS:** a high-pass after the VCA, from 20 Hz to 2.5 kHz.
+- **UNI WIDTH:** the unison's voices spread between left and right. The
+  overdrive works on the sum of the voices, so the width closes as DRIVE
+  comes up.
+- **CHORUS:** a stereo chorus in three settings.
+- **LFO 2:** a second LFO (triangle, square, saw or random steps, 0.1 to
+  30 Hz) on the pitch, the cutoff and the pulse width.
+- **DELAY:** a stereo delay of 20 ms to 1.5 s, or a note value of the tempo
+  (the own TEMPO, or the host's).
+- **MPE:** on the MIDI channels above the first, pitch bend (48 semitones),
+  pressure and controller 74 belong to the single note. Pressure works
+  through AT > VCF and AT > VCA, controller 74 moves the cutoff by three
+  octaves each way. In poly mode every key has its own; otherwise the last
+  key's channel counts.
+- **TUNING** in the title bar loads a scale file of the Scala format
+  (`.scl`). Middle C is the scale's first degree and keeps its pitch;
+  keyboard mappings (`.kbm`) and MTS are not read. The scale is kept with
+  the state.
+
+All figures of these additions are chosen (see `calibration.h` and
+`effects.h`).
+
 The **step editor** above the keyboard shows the sequencer's steps, 32 to
 a page, and lets them be changed while the sequence plays on; the SH-101's
 way of playing the steps in with LOAD works as before and fills the same
