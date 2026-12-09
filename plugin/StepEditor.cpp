@@ -3,6 +3,7 @@
 #include "StepEditor.h"
 
 #include "PanelComponents.h"
+#include "Skin.h"
 
 namespace sh1010plug {
 
@@ -116,10 +117,13 @@ void StepEditor::setVelocity(int index, int velocity) {
 }
 
 juce::Rectangle<int> StepEditor::cell(int column) const {
-    const float width = static_cast<float>(getWidth() - kLegendWidth - 4) / static_cast<float>(perPage());
-    const int left = kLegendWidth + juce::roundToInt(static_cast<float>(column) * width);
-    const int right = kLegendWidth + juce::roundToInt(static_cast<float>(column + 1) * width);
-    return {left, 4, right - left - 2, getHeight() - 8};
+    // inside the display window's frame
+    constexpr int kFrame = 11;
+    const int origin = kLegendWidth - 2 + kFrame + 2;
+    const float width = static_cast<float>(getWidth() - origin - kFrame) / static_cast<float>(perPage());
+    const int left = origin + juce::roundToInt(static_cast<float>(column) * width);
+    const int right = origin + juce::roundToInt(static_cast<float>(column + 1) * width);
+    return {left, kFrame, right - left - 2, getHeight() - 2 * kFrame};
 }
 
 juce::Rectangle<int> StepEditor::zoneArea(int column, Zone zone) const {
@@ -201,12 +205,8 @@ void StepEditor::mouseDoubleClick(const juce::MouseEvent& event) {
 }
 
 void StepEditor::paint(juce::Graphics& g) {
-    g.setColour(colour::panelDark);
-    g.fillRect(getLocalBounds());
-    g.setColour(colour::header);
-    g.fillRect(0, 0, kLegendWidth - 6, getHeight());
-
-    g.setColour(colour::legend);
+    // The legend is printed on the panel; the steps show in a display window.
+    g.setColour(colour::ink);
     g.setFont(panelFont(11.5f, true));
     g.drawText("STEPS  " + juce::String(sequence_.length), 8, 6, 130, 18, juce::Justification::centredLeft);
     const int first = page_ * perPage() + 1;
@@ -216,6 +216,14 @@ void StepEditor::paint(juce::Graphics& g) {
     g.drawText("R rest  T tie  S slide", 8, 56, 132, 12, juce::Justification::centredLeft);
     g.drawText("bars: gate, velocity", 8, 68, 132, 12, juce::Justification::centredLeft);
 
+    const auto window = getLocalBounds().withTrimmedLeft(kLegendWidth - 2).toFloat();
+    if (!skin::drawSliced(g, "display", window, 28)) {
+        g.setColour(juce::Colour(0xff121110));
+        g.fillRoundedRectangle(window, 5.0f);
+    }
+    const juce::Colour lit(0xffff6a48); // what glows behind the glass
+    const juce::Colour glass = juce::Colours::white.withAlpha(0.06f);
+
     for (int column = 0; column < perPage(); ++column) {
         const int index = page_ * perPage() + column;
         if (index >= kMaxSteps) break;
@@ -224,27 +232,23 @@ void StepEditor::paint(juce::Graphics& g) {
         const bool playing = used && index == playPosition_;
         const auto& step = sequence_.steps[static_cast<size_t>(index)];
 
-        g.setColour(playing ? colour::accent : colour::ink.withAlpha(used ? 0.75f : 0.3f));
+        g.setColour(playing ? juce::Colours::white : lit.withAlpha(used ? 0.7f : 0.22f));
         g.setFont(panelFont(9.5f, playing));
         g.drawText(juce::String(index + 1), area.getX(), area.getY(), area.getWidth(), 12, juce::Justification::centred);
-        if (!used) {
-            g.setColour(colour::ink.withAlpha(0.08f));
-            g.fillRect(area.withTrimmedTop(14));
-            continue;
-        }
+        if (!used) continue;
 
-        const auto note = zoneArea(column, Zone::Note);
-        g.setColour(playing ? colour::accent : colour::header);
-        g.fillRect(note);
-        g.setColour(colour::legend.withAlpha(step.rest ? 0.35f : 1.0f));
+        const auto note = zoneArea(column, Zone::Note).toFloat();
+        g.setColour(playing ? lit : glass);
+        g.fillRoundedRectangle(note, 2.0f);
+        g.setColour(playing ? juce::Colour(0xff1a0806) : lit.withAlpha(step.rest ? 0.35f : 1.0f));
         g.setFont(panelFont(11.0f, true));
         g.drawText(step.rest ? "-" : juce::MidiMessage::getMidiNoteName(step.note, true, true, 4), note, juce::Justification::centred);
 
         const auto flag = [&](Zone zone, const char* letter, bool on) {
-            const auto box = zoneArea(column, zone).reduced(1, 0);
-            g.setColour(on ? colour::accent : colour::slot.withAlpha(0.25f));
-            g.fillRect(box);
-            g.setColour(on ? colour::legend : colour::ink.withAlpha(0.7f));
+            const auto box = zoneArea(column, zone).reduced(1, 0).toFloat();
+            g.setColour(on ? lit : glass);
+            g.fillRoundedRectangle(box, 1.5f);
+            g.setColour(on ? juce::Colour(0xff1a0806) : lit.withAlpha(0.45f));
             g.setFont(panelFont(9.0f, true));
             g.drawText(letter, box, juce::Justification::centred);
         };
@@ -252,13 +256,16 @@ void StepEditor::paint(juce::Graphics& g) {
         flag(Zone::Tie, "T", step.tie);
         flag(Zone::Slide, "S", step.slide);
 
+        // gate and velocity as columns of lit segments
         const auto meter = [&](Zone zone, float part, bool own) {
             const auto box = zoneArea(column, zone);
-            g.setColour(colour::slot);
-            g.fillRect(box);
-            const int filled = juce::roundToInt(part * static_cast<float>(box.getHeight() - 2));
-            g.setColour(own ? colour::accent : colour::legend.withAlpha(0.35f));
-            g.fillRect(box.getX() + 1, box.getBottom() - 1 - filled, box.getWidth() - 2, filled);
+            constexpr int kSegment = 4; // three lit, one dark
+            const int segments = box.getHeight() / kSegment;
+            const int filled = juce::jlimit(0, segments, juce::roundToInt(part * static_cast<float>(segments)));
+            for (int i = 0; i < segments; ++i) {
+                g.setColour(i < filled ? lit.withAlpha(own ? 1.0f : 0.4f) : glass);
+                g.fillRect(box.getX() + 1, box.getBottom() - (i + 1) * kSegment, box.getWidth() - 2, kSegment - 1);
+            }
         };
         // A step without a length of its own shows the half step of the panel's default, pale.
         meter(Zone::Gate, step.gate > 0 ? static_cast<float>(step.gate) * 0.01f : 0.5f, step.gate > 0);

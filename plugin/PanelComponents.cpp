@@ -155,6 +155,22 @@ void PanelLook::drawComboBox(juce::Graphics& g, int width, int height, bool down
     g.strokePath(arrow, juce::PathStrokeType(2.0f));
 }
 
+void PanelLook::drawPopupMenuBackground(juce::Graphics& g, int width, int height) {
+    const auto area = juce::Rectangle<int>(width, height).toFloat();
+    if (!skin::fillTiled(g, "header", area)) {
+        juce::LookAndFeel_V4::drawPopupMenuBackground(g, width, height);
+        return;
+    }
+    g.setColour(juce::Colours::white.withAlpha(0.18f));
+    g.drawRect(area, 1.0f);
+}
+
+juce::Font PanelLook::getLabelFont(juce::Label&) {
+    static const juce::Typeface::Ptr mono =
+        juce::Typeface::createSystemTypefaceFor(FontData::RobotoMonoRegular_ttf, static_cast<size_t>(FontData::RobotoMonoRegular_ttfSize));
+    return juce::Font(juce::FontOptions(mono).withHeight(15.5f));
+}
+
 void PanelLook::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height, float sliderPos, float, float,
                                  juce::Slider::SliderStyle, juce::Slider& slider) {
     const auto area = juce::Rectangle<int>(x, y, width, height).toFloat();
@@ -253,9 +269,10 @@ void PanelSlider::paint(juce::Graphics& g) {
 
 NumberBox::NumberBox(juce::AudioProcessorValueTreeState& state, const char* paramId, const juce::String& caption)
     : slider_(juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft), caption_(caption), attachment_(state, paramId, slider_) {
-    slider_.setColour(juce::Slider::textBoxTextColourId, colour::legend);
-    slider_.setColour(juce::Slider::textBoxBackgroundColourId, colour::header);
-    slider_.setColour(juce::Slider::textBoxOutlineColourId, colour::ink);
+    // its figures glow in a display window, which paint() draws behind the text box
+    slider_.setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xffff6a48));
+    slider_.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    slider_.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     addAndMakeVisible(slider_);
 }
 
@@ -266,7 +283,14 @@ void NumberBox::resized() {
     slider_.setBounds(area.withSizeKeepingCentre(getWidth(), 26));
 }
 
-void NumberBox::paint(juce::Graphics& g) { drawCaption(g, caption_, getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 12)); }
+void NumberBox::paint(juce::Graphics& g) {
+    const auto window = slider_.getBounds().withWidth(getWidth() - 30).toFloat().expanded(2.0f, 3.0f);
+    if (!skin::drawSliced(g, "display", window, 28)) {
+        g.setColour(colour::header);
+        g.fillRoundedRectangle(window, 3.0f);
+    }
+    drawCaption(g, caption_, getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 12));
+}
 
 // ---- SlideSwitch --------------------------------------------------------------
 

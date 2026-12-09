@@ -20,6 +20,7 @@
 //   header.png       the dark strip a section's title stands on, repeated
 //   key_dark.png     a dark key: the buttons with a legend on them, the
 //                    lists; key_dark_on.png the same lit
+//   display.png      a blank display window: the steps, a number box
 //   piano_white.png  a white key of the keyboard, piano_black.png a black one
 //
 // All but the panel have a transparent surround and are drawn at half their

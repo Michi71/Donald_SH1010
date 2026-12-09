@@ -84,6 +84,8 @@ class PanelLook final : public juce::LookAndFeel_V4 {
     int getSliderThumbRadius(juce::Slider&) override { return 21; }
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
     void drawComboBox(juce::Graphics&, int width, int height, bool down, int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
+    void drawPopupMenuBackground(juce::Graphics&, int width, int height) override;
+    juce::Font getLabelFont(juce::Label&) override; // the figures of a number box
     juce::Font getComboBoxFont(juce::ComboBox&) override { return panelFont(14.0f); }
     juce::Font getPopupMenuFont() override { return panelFont(15.0f); }
 };
