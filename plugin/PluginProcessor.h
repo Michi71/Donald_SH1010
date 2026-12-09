@@ -68,6 +68,11 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     void writePattern(int index);  // stores the sequencer's steps in the slot
     // Puts a sequence into the sequencer (a pattern read from a file).
     void setSequence(const Sequence& sequence);
+    // For the step editor: what the sequencer holds, and a changed version
+    // of it, which a running sequence takes up without starting anew.
+    Sequence sequence();
+    void editSequence(const Sequence& sequence);
+    int playPosition() const noexcept { return playPosition_.load(std::memory_order_relaxed); } // -1 while it does not play
 
     // ---- For the panel's lamps -------------------------------------------
     bool gateLamp() const noexcept { return gate_.load(std::memory_order_relaxed); }
@@ -108,6 +113,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     Sequence sequenceMirror_;         // what getStateInformation saves
     Sequence pendingSequence_;        // what setStateInformation brought
     bool sequencePending_ = false;    // both guarded by sequenceLock_
+    bool pendingKeepsPosition_ = false;
 
     juce::CriticalSection memoryLock_; // the two memories
     std::array<PatchValues, kMemorySlots> patches_{};
@@ -120,7 +126,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     std::atomic<int> pendingProgram_{-1};
 
     std::atomic<bool> gate_{false}, clock_{false}, loadEnded_{false};
-    std::atomic<int> sequenceLength_{0}, keyShift_{0};
+    std::atomic<int> sequenceLength_{0}, keyShift_{0}, playPosition_{-1};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DonaldSH1010Processor)
 };

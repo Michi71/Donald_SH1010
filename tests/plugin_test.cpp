@@ -10,6 +10,7 @@
 #include "Parameters.h"
 #include "PatchImport.h"
 #include "PluginEditor.h"
+#include "StepEditor.h"
 #include "PluginProcessor.h"
 
 namespace {
@@ -150,6 +151,18 @@ TEST_CASE("the editor opens with every control in place", "[plugin]") {
 // of the editor.
 TEST_CASE("editor snapshot", "[.snapshot]") {
     DonaldSH1010Processor p;
+    { // some steps for the step editor to show
+        DonaldSH1010Processor::Sequence sequence;
+        const int notes[] = {48, 48, 60, 55, 51, 48, 63, 60, 48, 46, 48, 58};
+        sequence.length = 12;
+        for (int i = 0; i < 12; ++i) sequence.steps[static_cast<size_t>(i)].note = static_cast<uint8_t>(notes[i]);
+        sequence.steps[2].slide = true;
+        sequence.steps[3].rest = true;
+        sequence.steps[5].tie = true;
+        sequence.steps[6].gate = 85;
+        sequence.steps[7].velocity = 60;
+        p.setSequence(sequence);
+    }
     std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
     REQUIRE(editor != nullptr);
     const juce::File file(juce::SystemStats::getEnvironmentVariable("SH1010_SNAPSHOT", "/tmp/sh1010_editor.png"));
@@ -384,4 +397,50 @@ TEST_CASE("doubling spreads the voice over the two channels and sums for one", "
     CHECK(difference(play(1.0f, 2)) > 0.01f);
     const auto mono = play(1.0f, 1);
     CHECK(mono.getRMSLevel(0, 0, 512) > 0.01f);
+}
+
+TEST_CASE("the step editor changes the steps while the sequence runs on", "[plugin][modern]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 256);
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer midi;
+    sh1010plug::StepEditor editor(p);
+    CHECK(editor.sequence().length == 0);
+    editor.setLength(4);
+    editor.setNote(1, 67);
+    editor.toggle(1, sh1010plug::StepEditor::Zone::Slide);
+    editor.toggle(2, sh1010plug::StepEditor::Zone::Rest);
+    editor.setGate(3, 80);
+    editor.setVelocity(3, 50);
+    editor.setNote(9, 72); // not a step: ignored
+    p.processBlock(buffer, midi);
+    const auto& cpu = p.engine().cpu();
+    REQUIRE(cpu.sequenceLength() == 4);
+    CHECK(cpu.step(0).note == 60);
+    CHECK(cpu.step(1).note == 67);
+    CHECK(cpu.step(1).slide);
+    CHECK(cpu.step(2).rest);
+    CHECK(cpu.step(3).gate == 80);
+    CHECK(cpu.step(3).velocity == 50);
+    CHECK(p.playPosition() == -1);
+
+    // Playing: an edit does not send the sequence back to its head.
+    setChoice(p, sh1010plug::id::seqMode, 2);
+    if (auto* rate = p.apvts.getParameter(sh1010plug::id::lfoRate)) rate->setValueNotifyingHost(0.9f); // a quick clock
+    int position = -1;
+    for (int block = 0; block < 400 && position < 2; ++block) {
+        p.processBlock(buffer, midi);
+        position = p.playPosition();
+    }
+    REQUIRE(position == 2);
+    editor.setNote(0, 62);
+    p.processBlock(buffer, midi);
+    CHECK(cpu.step(0).note == 62);
+    CHECK(p.playPosition() == 2);
+    editor.refresh();
+    CHECK(editor.sequence().steps[0].note == 62);
+
+    editor.setLength(0);
+    p.processBlock(buffer, midi);
+    CHECK(cpu.sequenceLength() == 0);
 }

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michi71
+#pragma once
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+#include "PluginProcessor.h"
+
+namespace sh1010plug {
+
+// The sequencer's steps laid out for editing, 32 to a page: the note of each
+// step (drag up and down), rest, tie and slide, its gate length and its
+// velocity. Not in the SH-101, where the steps can only be played in.
+class StepEditor final : public juce::Component, private juce::Timer {
+  public:
+    static constexpr int kStepsPerPage = 32;
+    static constexpr int kHeight = 124;
+
+    explicit StepEditor(DonaldSH1010Processor&);
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+
+    // What a click or drag does, also for tests.
+    enum class Zone { None, Note, Rest, Tie, Slide, Gate, Velocity };
+    void setLength(int length);
+    void toggle(int step, Zone zone);
+    void setNote(int step, int note);
+    void setGate(int step, int percent);  // 0: the panel's GATE
+    void setVelocity(int step, int velocity);
+    const DonaldSH1010Processor::Sequence& sequence() const noexcept { return sequence_; }
+    void refresh(); // takes the sequencer's steps anew
+
+  private:
+    void timerCallback() override;
+    void commit();
+    juce::Rectangle<int> cell(int column) const;
+    juce::Rectangle<int> zoneArea(int column, Zone zone) const;
+    Zone zoneAt(juce::Point<int> point, int& step) const;
+    void setPage(int page);
+
+    DonaldSH1010Processor& processor_;
+    DonaldSH1010Processor::Sequence sequence_;
+    int playPosition_ = -1;
+    int page_ = 0;
+    Zone dragZone_ = Zone::None;
+    int dragStep_ = -1, dragStart_ = 0;
+    juce::TextButton shorter_{"-"}, longer_{"+"}, previous_{"<"}, next_{">"}, clear_{"CLEAR"};
+};
+
+} // namespace sh1010plug

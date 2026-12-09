@@ -21,7 +21,8 @@ constexpr int kKeyboardHeight = 112;
 constexpr int kStripHeight = 128;
 constexpr int kUpperY = kTitleHeight + kStripHeight;
 constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
-constexpr int kKeyboardY = kLowerY + kHeader + kLowerBody + 12;
+constexpr int kStepsY = kLowerY + kHeader + kLowerBody + 10;
+constexpr int kKeyboardY = kStepsY + sh1010plug::StepEditor::kHeight + 10;
 constexpr int kHeight = kKeyboardY + kKeyboardHeight + kMargin;
 
 void drawLamp(juce::Graphics& g, juce::Rectangle<int> area, bool on) {
@@ -37,7 +38,7 @@ void drawLamp(juce::Graphics& g, juce::Rectangle<int> area, bool on) {
 } // namespace
 
 DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
-    : AudioProcessorEditor(&p), processor_(p), keyboard_(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard) {
+    : AudioProcessorEditor(&p), processor_(p), keyboard_(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard), stepEditor_(p) {
     setLookAndFeel(&look_);
     auto& state = processor_.apvts;
     const auto fader = [&state](const char* paramId, const char* caption) { return std::make_unique<PanelSlider>(state, paramId, caption); };
@@ -149,6 +150,8 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, colour::accent.withAlpha(0.7f));
     keyboard_.setColour(juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colour::accent.withAlpha(0.25f));
     addAndMakeVisible(keyboard_);
+    stepEditor_.setBounds(kMargin, kStepsY, kWidth - 2 * kMargin, sh1010plug::StepEditor::kHeight);
+    addAndMakeVisible(stepEditor_);
 
     buildStrip();
 

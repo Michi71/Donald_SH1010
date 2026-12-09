@@ -258,6 +258,13 @@ class Cpu {
         playPos_ = -1;
     }
     void setKeyShift(int semitones) { keyShift_ = semitones; }
+    // Not in the SH-101: the steps are changed while the sequence runs on
+    // from where it stands.
+    void editSequence(const Step* steps, int count) {
+        const int position = playPos_;
+        setSequence(steps, count);
+        playPos_ = position < length_ ? position : length_ - 1;
+    }
 
   private:
     static int clampNote(int note) { return note < 0 ? 0 : (note > 127 ? 127 : note); }

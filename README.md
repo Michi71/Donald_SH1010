@@ -145,10 +145,19 @@ everything as it was.
 - **GATE:** how long a sequencer step sounds: half the step at 5 as in
   the SH-101, running into the next at the top.
 
-A sequencer step can also slide from the step before (a glide without a new
-trigger, whatever the portamento switch says) and carry a gate length of
-its own. The engine and the saved state hold both; the panel has no way to
-enter them yet.
+The **step editor** above the keyboard shows the sequencer's steps, 32 to
+a page, and lets them be changed while the sequence plays on; the SH-101's
+way of playing the steps in with LOAD works as before and fills the same
+steps.
+
+- The note of a step: drag it up or down. A click behind the last step
+  makes the sequence that long; **-**, **+** and **CLEAR** set the length.
+- **R**, **T**, **S**: rest, tie and slide. A step that slides glides from
+  the step before without a new trigger, whatever the portamento switch
+  says.
+- The left bar is the step's gate length in steps of five percent; pale, it
+  follows the GATE slider (a double click returns it to that). The right
+  bar is the step's velocity.
 
 ## Loading files of the SH-01A
 

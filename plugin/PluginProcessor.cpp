@@ -77,6 +77,19 @@ void DonaldSH1010Processor::setSequence(const Sequence& sequence) {
     const juce::SpinLock::ScopedLockType lock(sequenceLock_);
     pendingSequence_ = sequence;
     sequencePending_ = true;
+    pendingKeepsPosition_ = false;
+}
+
+DonaldSH1010Processor::Sequence DonaldSH1010Processor::sequence() {
+    const juce::SpinLock::ScopedLockType lock(sequenceLock_);
+    return sequencePending_ ? pendingSequence_ : sequenceMirror_;
+}
+
+void DonaldSH1010Processor::editSequence(const Sequence& sequence) {
+    const juce::SpinLock::ScopedLockType lock(sequenceLock_);
+    pendingKeepsPosition_ = !sequencePending_ || pendingKeepsPosition_; // a pattern still waiting starts from its head
+    pendingSequence_ = sequence;
+    sequencePending_ = true;
 }
 
 void DonaldSH1010Processor::selectPattern(int index) {
@@ -180,7 +193,10 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     {
         const juce::SpinLock::ScopedTryLockType lock(sequenceLock_);
         if (lock.isLocked() && sequencePending_) {
-            synth_.cpu().setSequence(pendingSequence_.steps.data(), pendingSequence_.length);
+            if (pendingKeepsPosition_)
+                synth_.cpu().editSequence(pendingSequence_.steps.data(), pendingSequence_.length);
+            else
+                synth_.cpu().setSequence(pendingSequence_.steps.data(), pendingSequence_.length);
             synth_.cpu().setKeyShift(pendingSequence_.keyShift);
             sequencePending_ = false;
         }
@@ -246,6 +262,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     clock_.store(synth_.clockHigh(), std::memory_order_relaxed);
     sequenceLength_.store(cpu.sequenceLength(), std::memory_order_relaxed);
     keyShift_.store(cpu.keyShift(), std::memory_order_relaxed);
+    playPosition_.store(cpu.seq() == sh1010::Cpu::Seq::Play ? cpu.playPosition() : -1, std::memory_order_relaxed);
     if (synth_.panel.seq == sh1010::Cpu::Seq::Load && cpu.seq() == sh1010::Cpu::Seq::Off) loadEnded_.store(true, std::memory_order_relaxed);
 
     const juce::SpinLock::ScopedTryLockType lock(sequenceLock_);

@@ -9,6 +9,7 @@
 
 #include "PanelComponents.h"
 #include "PluginProcessor.h"
+#include "StepEditor.h"
 
 // The front panel: the sections of the instrument from left to right, the
 // controllers and function buttons underneath, and the 32 keys.
@@ -43,6 +44,7 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     std::vector<std::unique_ptr<juce::Component>> controls_;
     std::vector<Section> sections_;
     juce::MidiKeyboardComponent keyboard_;
+    sh1010plug::StepEditor stepEditor_;
     juce::ComboBox clockSource_, clockDivision_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> clockSourceAttachment_, clockDivisionAttachment_;
     sh1010plug::LampButton* keyTransposeButton_ = nullptr;
