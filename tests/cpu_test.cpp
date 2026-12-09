@@ -276,3 +276,27 @@ TEST_CASE("the random data changes with every clock and stays within six bits", 
     }
     CHECK(changes > 150);
 }
+
+TEST_CASE("the sequencer keeps how hard each key was struck", "[cpu][model82]") {
+    Cpu cpu;
+    cpu.setSeq(Cpu::Seq::Load);
+    cpu.keyDown(60, 40);
+    cpu.keyUp(60);
+    cpu.keyDown(64, 110);
+    cpu.keyUp(64);
+    cpu.setSeq(Cpu::Seq::Off);
+    REQUIRE(cpu.sequenceLength() == 2);
+    CHECK(cpu.step(0).velocity == 40);
+    CHECK(cpu.step(1).velocity == 110);
+
+    cpu.setSeq(Cpu::Seq::Play);
+    cpu.clockRise();
+    CHECK(cpu.velocity() == 40);
+    cpu.clockFall();
+    cpu.clockRise();
+    CHECK(cpu.velocity() == 110);
+
+    cpu.setSeq(Cpu::Seq::Off);
+    cpu.keyDown(67, 90); // a key of the keyboard has its own
+    CHECK(cpu.velocity() == 90);
+}

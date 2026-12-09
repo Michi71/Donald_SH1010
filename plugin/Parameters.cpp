@@ -95,12 +95,28 @@ Layout createLayout() {
         juce::ParameterID{id::masterTune, 1}, "Master Tune",
         juce::NormalisableRange<float>(sh1010::cal::kMasterTuneMinHz, sh1010::cal::kMasterTuneMaxHz, 0.1f), 440.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(value, 1) + " Hz"; })));
+
+    // Beyond the SH-101, after Softube's Model 82.
+    choice(layout, id::lfoSync, "LFO Sync", {"Off", "4 Bars", "2 Bars", "1 Bar", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16"}, 0);
+    choice(layout, id::triggerMode, "Trigger Mode", {"Original", "Continuous"}, 0);
+    slider(layout, id::velToVcf, "Velocity to VCF", 0.0f);
+    slider(layout, id::velToVca, "Velocity to VCA", 0.0f);
+    slider(layout, id::atToVcf, "Aftertouch to VCF", 0.0f);
+    slider(layout, id::atToVca, "Aftertouch to VCA", 0.0f);
+    slider(layout, id::drive, "Drive", 0.0f);
+    slider(layout, id::doubling, "Doubling", 0.0f);
     return layout;
 }
 
 double stepsPerBeat(int divisionIndex) noexcept {
     static constexpr double table[] = {1.0, 2.0, 3.0, 4.0, 6.0, 8.0};
     return table[juce::jlimit(0, 5, divisionIndex)];
+}
+
+double lfoCyclesPerBeat(int syncIndex) noexcept {
+    // Quarter notes a cycle: four bars down to a sixteenth.
+    static constexpr double beats[] = {16.0, 8.0, 4.0, 2.0, 1.0, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25};
+    return 1.0 / beats[juce::jlimit(1, 9, syncIndex) - 1];
 }
 
 PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
@@ -127,7 +143,11 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       chord_{state.getRawParameterValue(id::chord2), state.getRawParameterValue(id::chord3), state.getRawParameterValue(id::chord4)},
       chordShift_{state.getRawParameterValue(id::chordShift2), state.getRawParameterValue(id::chordShift3),
                   state.getRawParameterValue(id::chordShift4)},
-      velocityCurve_(state.getRawParameterValue(id::velocityCurve)), masterTune_(state.getRawParameterValue(id::masterTune)) {}
+      velocityCurve_(state.getRawParameterValue(id::velocityCurve)), masterTune_(state.getRawParameterValue(id::masterTune)),
+      lfoSync_(state.getRawParameterValue(id::lfoSync)), triggerMode_(state.getRawParameterValue(id::triggerMode)),
+      velToVcf_(state.getRawParameterValue(id::velToVcf)), velToVca_(state.getRawParameterValue(id::velToVca)),
+      atToVcf_(state.getRawParameterValue(id::atToVcf)), atToVca_(state.getRawParameterValue(id::atToVca)),
+      drive_(state.getRawParameterValue(id::drive)), doubling_(state.getRawParameterValue(id::doubling)) {}
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
     using namespace sh1010;
@@ -174,6 +194,12 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     }
     panel.velocity = static_cast<VelocityCurve>(index(velocityCurve_));
     panel.masterTune = masterTune_->load();
+    panel.leverSwitch = index(triggerMode_) == 0;
+    panel.velToVcf = velToVcf_->load();
+    panel.velToVca = velToVca_->load();
+    panel.pressureToVcf = atToVcf_->load();
+    panel.pressureToVca = atToVca_->load();
+    panel.drive = drive_->load();
 }
 
 } // namespace sh1010plug

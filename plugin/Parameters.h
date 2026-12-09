@@ -72,16 +72,27 @@ inline constexpr const char* chordShift3 = "chordShift3";
 inline constexpr const char* chordShift4 = "chordShift4";
 inline constexpr const char* velocityCurve = "velocityCurve";
 inline constexpr const char* masterTune = "masterTune";
+// Beyond the SH-101 (after Softube's Model 82)
+inline constexpr const char* lfoSync = "lfoSync";
+inline constexpr const char* triggerMode = "triggerMode";
+inline constexpr const char* velToVcf = "velToVcf";
+inline constexpr const char* velToVca = "velToVca";
+inline constexpr const char* atToVcf = "atToVcf";
+inline constexpr const char* atToVca = "atToVca";
+inline constexpr const char* drive = "drive";
+inline constexpr const char* doubling = "doubling";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
-// performance (volume, tune, hold, arpeggio, sequencer, clock, velocity).
+// performance (volume, tune, hold, arpeggio, sequencer, clock, velocity curve,
+// trigger mode). Saved patches go by position: add new ones at the end.
 inline constexpr const char* kPatchParameters[] = {
     id::lfoRate,  id::lfoWave,  id::vcoMod,      id::vcoRange,       id::pulseWidth, id::pwmMode,   id::mixPulse,    id::mixSaw,
     id::mixSub,   id::subMode,  id::mixNoise,    id::vcfFreq,        id::vcfRes,     id::vcfEnv,    id::vcfMod,      id::vcfKybd,
     id::vcaMode,  id::gateTrig, id::envA,        id::envD,           id::envS,       id::envR,      id::portaTime,   id::portaMode,
     id::transpose, id::bendVco, id::bendVcf,     id::lfoMod,         id::lfoAdvanced, id::noiseVariation, id::assignMode, id::chord2,
     id::chord3,   id::chord4,   id::chordShift2, id::chordShift3,    id::chordShift4,
+    id::lfoSync,  id::velToVcf, id::velToVca,    id::atToVcf,        id::atToVca,    id::drive,     id::doubling,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -89,6 +100,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
 // Steps per quarter note for an index of the clock division parameter.
 double stepsPerBeat(int divisionIndex) noexcept;
+
+// Cycles of the LFO per quarter note for an index of the LFO sync parameter
+// (index 0 is "off").
+double lfoCyclesPerBeat(int syncIndex) noexcept;
 
 // Raw-value pointers resolved once; read() fills the panel on the audio
 // thread without allocating.
@@ -98,6 +113,8 @@ class PanelReader {
     void read(sh1010::Panel& panel) const noexcept;
     bool hostClock() const noexcept { return clockSource_->load() > 0.5f; }
     int clockDivision() const noexcept { return static_cast<int>(clockDivision_->load() + 0.5f); }
+    int lfoSync() const noexcept { return static_cast<int>(lfoSync_->load() + 0.5f); }
+    float doubling() const noexcept { return doubling_->load(); }
 
   private:
     std::atomic<float>* lfoRate_;
@@ -143,6 +160,14 @@ class PanelReader {
     std::atomic<float>* chordShift_[3];
     std::atomic<float>* velocityCurve_;
     std::atomic<float>* masterTune_;
+    std::atomic<float>* lfoSync_;
+    std::atomic<float>* triggerMode_;
+    std::atomic<float>* velToVcf_;
+    std::atomic<float>* velToVca_;
+    std::atomic<float>* atToVcf_;
+    std::atomic<float>* atToVca_;
+    std::atomic<float>* drive_;
+    std::atomic<float>* doubling_;
 };
 
 } // namespace sh1010plug

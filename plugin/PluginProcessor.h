@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 
+#include <sh1010/doubling.h>
 #include <sh1010/synth.h>
 
 #include "Parameters.h"
@@ -99,6 +100,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     static Sequence decodeSteps(const juce::String& steps);
 
     sh1010::Synth synth_;
+    sh1010::Doubling doubling_;
+    std::array<float, 512> right_{}; // the second channel when the host gives one only
     sh1010plug::PanelReader reader_;
 
     juce::SpinLock sequenceLock_;

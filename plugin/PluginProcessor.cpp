@@ -41,6 +41,7 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "DonaldSH1010", sh1010plug::createLayout()), reader_(apvts) {
     synth_.prepare(44100.0);
+    doubling_.prepare(44100.0);
     patches_.fill(panelValues()); // every slot starts as the panel's defaults
     startTimerHz(50);
 }
@@ -126,6 +127,7 @@ void DonaldSH1010Processor::applyMidiControls() {
 void DonaldSH1010Processor::prepareToPlay(double sampleRate, int) {
     reader_.read(synth_.panel);
     synth_.prepare(sampleRate);
+    doubling_.prepare(sampleRate);
     keyboardState.reset();
 }
 
@@ -143,6 +145,8 @@ void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
         synth_.setBender(static_cast<float>(message.getPitchWheelValue() - 8192) / 8192.0f);
     } else if (message.isControllerOfType(1)) { // modulation wheel: the bender pushed away
         synth_.setModLever(static_cast<float>(message.getControllerValue()) / 127.0f);
+    } else if (message.isChannelPressure()) { // aftertouch
+        synth_.setPressure(static_cast<float>(message.getChannelPressureValue()) / 127.0f);
     } else if (message.isSustainPedalOn() || message.isSustainPedalOff()) { // the HOLD jack
         synth_.setHoldPedal(message.isSustainPedalOn());
     } else if (message.isProgramChange()) { // a patch of the memory; the timer sets the panel
@@ -160,6 +164,7 @@ void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
     } else if (message.isResetAllControllers()) {
         synth_.setBender(0.0f);
         synth_.setModLever(0.0f);
+        synth_.setPressure(0.0f);
         synth_.setHoldPedal(false);
     }
 }
@@ -183,26 +188,31 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
 
     reader_.read(synth_.panel);
 
-    // EXT CLK IN: the host's tempo, divided, takes the place of the plug.
-    if (reader_.hostClock()) {
-        double bpm = 120.0;
-        const double steps = sh1010plug::stepsPerBeat(reader_.clockDivision());
-        if (auto* head = getPlayHead()) {
-            if (const auto position = head->getPosition()) {
-                if (const auto tempo = position->getBpm()) bpm = *tempo;
-                synth_.setExternalClock(true, bpm / 60.0 * steps);
-                if (const auto ppq = position->getPpqPosition(); ppq && position->getIsPlaying()) {
-                    const double beats = *ppq * steps;
-                    synth_.syncExternalClock(beats - std::floor(beats));
-                }
-            } else {
-                synth_.setExternalClock(true, bpm / 60.0 * steps);
-            }
-        } else {
-            synth_.setExternalClock(true, bpm / 60.0 * steps);
+    // The host's tempo, and where its transport stands while it runs.
+    double bpm = 120.0;
+    juce::Optional<double> playing;
+    if (auto* head = getPlayHead())
+        if (const auto position = head->getPosition()) {
+            if (const auto tempo = position->getBpm()) bpm = *tempo;
+            if (position->getIsPlaying()) playing = position->getPpqPosition();
         }
+
+    // EXT CLK IN: the tempo, divided, takes the place of the plug.
+    if (reader_.hostClock()) {
+        const double steps = sh1010plug::stepsPerBeat(reader_.clockDivision());
+        synth_.setExternalClock(true, bpm / 60.0 * steps);
+        if (playing) synth_.syncExternalClock(*playing * steps - std::floor(*playing * steps));
     } else {
         synth_.setExternalClock(false, 0.0);
+    }
+
+    // The LFO in step with the tempo. It runs on while the transport stands.
+    if (const int sync = reader_.lfoSync(); sync > 0) {
+        const double cycles = sh1010plug::lfoCyclesPerBeat(sync);
+        synth_.setLfoSync(true, bpm / 60.0 * cycles);
+        if (playing) synth_.syncLfo(*playing * cycles - std::floor(*playing * cycles));
+    } else {
+        synth_.setLfoSync(false, 0.0);
     }
 
     float* out = buffer.getWritePointer(0);
@@ -216,7 +226,19 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         handleMidi(meta.getMessage());
     }
     if (numSamples > position) synth_.render(out + position, numSamples - position);
-    for (int channel = 1; channel < numChannels; ++channel) buffer.copyFrom(channel, 0, buffer, 0, 0, numSamples);
+
+    // DOUBLING makes two channels of the one voice; a single output gets their sum.
+    const float doubling = reader_.doubling();
+    if (numChannels >= 2) {
+        doubling_.process(out, out, buffer.getWritePointer(1), numSamples, doubling);
+        for (int channel = 2; channel < numChannels; ++channel) buffer.clear(channel, 0, numSamples);
+    } else {
+        for (int start = 0; start < numSamples; start += static_cast<int>(right_.size())) {
+            const int count = juce::jmin(static_cast<int>(right_.size()), numSamples - start);
+            doubling_.process(out + start, out + start, right_.data(), count, doubling);
+            for (int i = 0; i < count; ++i) out[start + i] = 0.5f * (out[start + i] + right_[static_cast<size_t>(i)]);
+        }
+    }
 
     // ---- What the message thread wants to know
     const auto& cpu = synth_.cpu();
@@ -241,24 +263,30 @@ void DonaldSH1010Processor::syncSequencerButton() {
 
 juce::AudioProcessorEditor* DonaldSH1010Processor::createEditor() { return new DonaldSH1010Editor(*this); }
 
-// Four hex digits a step: flags (1 rest, 2 tie), then the note.
+// A "V", then six hex digits a step: flags (1 rest, 2 tie), the note, the
+// velocity. Without the "V" (before the steps had a velocity): four digits.
 juce::String DonaldSH1010Processor::encodeSteps(const Sequence& sequence) {
-    juce::String steps;
+    if (sequence.length == 0) return {};
+    juce::String steps{"V"};
+    const auto hex = [](int value) { return juce::String::toHexString(value).paddedLeft('0', 2); };
     for (int i = 0; i < sequence.length; ++i) {
         const auto& step = sequence.steps[static_cast<size_t>(i)];
-        const int flags = (step.rest ? 1 : 0) | (step.tie ? 2 : 0);
-        steps << juce::String::toHexString(flags).paddedLeft('0', 2) << juce::String::toHexString(static_cast<int>(step.note)).paddedLeft('0', 2);
+        steps << hex((step.rest ? 1 : 0) | (step.tie ? 2 : 0)) << hex(step.note) << hex(step.velocity);
     }
     return steps;
 }
 
-DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::String& steps) {
+DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::String& text) {
     Sequence sequence;
-    sequence.length = juce::jmin(steps.length() / 4, sh1010::Cpu::kMaxSteps);
+    const bool withVelocity = text.startsWithChar('V');
+    const juce::String steps = withVelocity ? text.substring(1) : text;
+    const int digits = withVelocity ? 6 : 4;
+    sequence.length = juce::jmin(steps.length() / digits, sh1010::Cpu::kMaxSteps);
     for (int i = 0; i < sequence.length; ++i) {
-        const int flags = steps.substring(4 * i, 4 * i + 2).getHexValue32();
-        const int note = steps.substring(4 * i + 2, 4 * i + 4).getHexValue32();
-        sequence.steps[static_cast<size_t>(i)] = {static_cast<uint8_t>(juce::jlimit(0, 127, note)), (flags & 1) != 0, (flags & 2) != 0};
+        const auto field = [&](int n) { return steps.substring(digits * i + 2 * n, digits * i + 2 * n + 2).getHexValue32(); };
+        const int flags = field(0);
+        sequence.steps[static_cast<size_t>(i)] = {static_cast<uint8_t>(juce::jlimit(0, 127, field(1))), (flags & 1) != 0, (flags & 2) != 0,
+                                                  static_cast<uint8_t>(withVelocity ? juce::jlimit(1, 127, field(2)) : 127)};
     }
     return sequence;
 }

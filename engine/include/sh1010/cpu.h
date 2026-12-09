@@ -37,6 +37,7 @@ class Cpu {
         uint8_t note = 60; // key plus the transpose switch at loading time
         bool rest = false;
         bool tie = false; // loaded with LEGATO held: joined to the step before
+        uint8_t velocity = 127; // not in the SH-101: how hard the key was struck
     };
 
     static constexpr int kMaxSteps = cal::kSequencerSteps;
@@ -51,6 +52,7 @@ class Cpu {
         arpRunning_ = false;
         clockReset_ = false;
         playPos_ = -1;
+        keyVelocity_ = sequencerVelocity_ = 127;
         if (seq_ == Seq::Load) seq_ = Seq::Off;
     }
 
@@ -115,7 +117,9 @@ class Cpu {
 
     // ---- Keyboard ---------------------------------------------------------
 
-    void keyDown(int key) {
+    // The velocity (1..127) is kept for the voice and for a step being loaded;
+    // the SH-101's own keyboard has none.
+    void keyDown(int key, int velocity = 127) {
         if (key < 0 || key > 127 || physical_[static_cast<size_t>(key)]) return;
         const bool firstKey = physical_.none();
         physical_.set(static_cast<size_t>(key));
@@ -125,6 +129,7 @@ class Cpu {
             return;
         }
         if (seq_ == Seq::Play) return; // the sequencer has the voice
+        keyVelocity_ = static_cast<uint8_t>(velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity));
 
         if (holding() && firstKey) { // a new chord replaces the held one
             active_.reset();
@@ -134,7 +139,7 @@ class Cpu {
         orderAdd(key);
 
         if (seq_ == Seq::Load)
-            storeStep({static_cast<uint8_t>(clampNote(key + 12 * transpose_)), false, hold_});
+            storeStep({static_cast<uint8_t>(clampNote(key + 12 * transpose_)), false, hold_, keyVelocity_});
 
         if (gateTrig_ == GateTrig::Lfo || arpOn()) clockReset_ = true;
         startArpOrPlayNormally(true);
@@ -173,6 +178,7 @@ class Cpu {
             const bool legato = gate_ && step.tie;
             glide_ = portamento_ == Portamento::On || (portamento_ == Portamento::Auto && legato);
             sequencerNote_ = step.note;
+            sequencerVelocity_ = step.velocity;
             fromSequencer_ = true;
             gate_ = true;
             ++trigger_;
@@ -203,6 +209,8 @@ class Cpu {
     // The keyboard CV as a MIDI note number: key plus the transpose switch.
     // The VCF's key follow uses this alone.
     int note() const { return fromSequencer_ ? sequencerNote_ : currentKey_ + 12 * transpose_; }
+    // The velocity of the last key, or of the step that is playing (1..127).
+    int velocity() const { return fromSequencer_ ? sequencerVelocity_ : keyVelocity_; }
     // KEY TRANSPOSE, in semitones. The processor adds it to the range data,
     // so it reaches the VCO but not the key follow of the VCF.
     int keyShift() const { return keyShift_; }
@@ -400,6 +408,7 @@ class Cpu {
 
     int currentKey_ = cal::kLowestC;
     int sequencerNote_ = cal::kLowestC;
+    uint8_t sequencerVelocity_ = 127, keyVelocity_ = 127;
     bool fromSequencer_ = false;
     int keyShift_ = 0;
     bool gate_ = false;

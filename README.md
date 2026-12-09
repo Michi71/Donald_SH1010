@@ -56,7 +56,7 @@ The panel has one control per control of the instrument. On top of that:
   sequencer and random voltage then step in time with the host, and the
   LFO/CLK RATE slider only sets the LFO.
 - **MIDI:** pitch wheel = bender lever, modulation wheel = lever pushed away
-  (LFO MOD), sustain pedal = the HOLD jack. Notes outside the 32 keys play
+  (LFO MOD, a switch as in the instrument), sustain pedal = the HOLD jack. Notes outside the 32 keys play
   too.
 - The sequence and the key transposition are saved with the project, as the
   battery keeps them in the instrument.
@@ -71,7 +71,8 @@ instrument described above.
   **PATTERN** select a slot, **WRITE** stores the panel or the sequencer's
   steps in it. The memory is saved with the project; the patches are the
   host's 64 programs and answer to MIDI program changes. A patch holds the
-  sound, not the performance (volume, tune, hold, arpeggio, sequencer, clock).
+  sound, not the performance (volume, tune, hold, arpeggio, sequencer, clock,
+  velocity curve, trigger mode).
 - **ASSIGN:** mono, unison (four detuned voices on the key), poly (four
   voices; the keys go to the voices directly, so arpeggio, sequencer and key
   transpose rest, HOLD sustains) and chord (voices 2 to 4, each with its
@@ -89,6 +90,29 @@ instrument described above.
 The SH-01A's documents name these functions but give no figures: the
 advanced LFO's top rate, the unison's detune, the velocity curves and the
 character of the noise variation are chosen (see `calibration.h`).
+
+The second row of the strip holds what Softube's Model 82 adds; at their
+defaults none of it changes the sound.
+
+- **LFO SYNC:** one cycle of the LFO in four bars down to a sixteenth of the
+  host's tempo; the rate slider rests. The LFO follows the transport while it
+  runs and keeps running when it stops, and a key no longer restarts it.
+- **TRIGGER:** how the modulation wheel works. **ORIGINAL** is the switch in
+  the SH-101's bender: LFO MOD is on from the middle of the wheel's travel
+  and off below. **CONTINUOUS** brings it in by degrees.
+- **VEL > VCF / VEL > VCA:** how far the key velocity opens the filter and
+  sets the level (at the top the softest touch is silent). These work beside
+  the VELOCITY curve. The sequencer keeps the velocity of every step, and
+  the arpeggio plays with that of the last key.
+- **AT > VCF / AT > VCA:** the same for channel aftertouch.
+- **DRIVE:** an overdrive after the VCA and before the volume knob.
+- **DOUBLING:** a second voice from a short, slowly swaying delay. Up to 5
+  it comes up beside the first in the centre; above, the two move apart to
+  the left and right. A mono output gets their sum.
+
+The Model 82's manual gives no figures either: the reach of velocity and
+aftertouch into the filter, the drive's curve and the doubling's delay are
+chosen (see `calibration.h`).
 
 ## Loading files of the SH-01A
 

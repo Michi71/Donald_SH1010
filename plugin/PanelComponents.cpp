@@ -41,8 +41,17 @@ PanelLook::PanelLook() {
 }
 
 void PanelLook::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height, float sliderPos, float, float,
-                                 juce::Slider::SliderStyle, juce::Slider&) {
+                                 juce::Slider::SliderStyle, juce::Slider& slider) {
     const auto area = juce::Rectangle<int>(x, y, width, height).toFloat();
+    if (slider.isBar()) { // the small amounts of the strip: a bar that fills from the left
+        g.setColour(colour::header);
+        g.fillRect(area);
+        g.setColour(colour::accent.withAlpha(0.85f));
+        g.fillRect(area.withRight(juce::jlimit(area.getX(), area.getRight(), sliderPos)));
+        g.setColour(colour::ink);
+        g.drawRect(area, 1.0f);
+        return;
+    }
     const float centre = area.getCentreX();
 
     // the scale: eleven lines, 0 to 10

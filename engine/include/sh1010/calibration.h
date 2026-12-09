@@ -158,6 +158,24 @@ inline constexpr float kMasterTuneMaxHz = 450.0f;
 // full level).
 inline constexpr float kVelocityFloor[3] = {0.5f, 0.25f, 0.1f};
 
+// ---- Beyond the SH-101 (after Softube's Model 82) ----------------------------
+// Its manual names the functions without figures: all of these are chosen.
+
+// Key velocity and aftertouch to the VCF with their sliders at the top, in
+// octaves at the hardest touch.
+inline constexpr float kVelocityVcfOctaves = 4.0f;
+inline constexpr float kPressureVcfOctaves = 4.0f;
+// DRIVE at its top: gain into the limiter, how far the limiter sits off
+// centre, and the level taken back afterwards.
+inline constexpr float kDriveGain = 30.0f;
+inline constexpr float kDriveBias = 0.4f;
+inline constexpr float kDriveMakeup = 1.4f;
+// DOUBLING: the second voice comes this much later, and the delay sways by
+// this much at this rate.
+inline constexpr float kDoublingDelaySec = 0.018f;
+inline constexpr float kDoublingSwaySec = 0.003f;
+inline constexpr float kDoublingRateHz = 0.43f;
+
 // The VCA in GATE mode follows the gate through a short RC.
 inline constexpr float kGateAttackSec = 0.001f;
 inline constexpr float kGateReleaseSec = 0.004f;

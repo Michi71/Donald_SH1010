@@ -86,6 +86,13 @@ struct Panel {
     std::array<int, 3> chordShift{}; // ... and their distance from the key in semitones
     VelocityCurve velocity = VelocityCurve::Fixed;
     float masterTune = 440.0f; // Hz for A4
+    // Beyond the SH-101 (after Softube's Model 82)
+    bool leverSwitch = true;    // LFO MOD as in the instrument, on or off; otherwise by degrees
+    float velToVcf = 0.0f;      // how far the key velocity opens the filter ...
+    float velToVca = 0.0f;      // ... and how far it sets the level
+    float pressureToVcf = 0.0f; // the same for the pressure on the keys (aftertouch)
+    float pressureToVca = 0.0f;
+    float drive = 0.0f; // overdrive after the VCA
 };
 
 // Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
@@ -155,8 +162,11 @@ class Synth {
         lastTrigger_ = cpu_.triggerCount();
         bender_ = 0.0f;
         modLever_ = 0.0f;
+        pressureTarget_ = pressure_ = 0.0f;
         pedal_ = false;
-        velocity_ = 1.0f;
+        lfoJump_ = false;
+        drive_ = panel.drive;
+        driveDc_ = 0.0f;
         pink_ = {};
         age_ = 0;
         assign_ = panel.assign;
@@ -176,15 +186,15 @@ class Synth {
 
     // The switches and buttons of the panel count from the moment they are
     // set: a key pressed right after one of them changed already meets it.
-    // The velocity (0..1) counts with one of the velocity curves only.
+    // The velocity (0..1) counts with a velocity curve or one of the velocity
+    // sliders only.
     void noteOn(int note, float velocity = 1.0f) {
         applyButtons();
         if (assign_ == Assign::Poly) {
             polyOn(note, velocity);
             return;
         }
-        velocity_ = velocity;
-        cpu_.keyDown(note);
+        cpu_.keyDown(note, static_cast<int>(std::lround(std::clamp(velocity, 0.0f, 1.0f) * 127.0f)));
     }
     void noteOff(int note) {
         applyButtons();
@@ -201,6 +211,8 @@ class Synth {
     void setBender(float position) { bender_ = std::clamp(position, -1.0f, 1.0f); }
     // The bender lever pushed away (in the instrument a switch): 0..1.
     void setModLever(float amount) { modLever_ = std::clamp(amount, 0.0f, 1.0f); }
+    // The pressure on the keys after they are down (aftertouch), 0..1.
+    void setPressure(float amount) { pressureTarget_ = std::clamp(amount, 0.0f, 1.0f); }
     // The pedal at the HOLD jack.
     void setHoldPedal(bool down) { pedal_ = down; }
 
@@ -222,6 +234,22 @@ class Synth {
         if (!extClock_) return;
         pendingRise_ = extPhase_ < 0.5;
         pendingFall_ = !pendingRise_;
+    }
+
+    // The LFO in step with a tempo: so many cycles a second instead of what
+    // the RATE slider says. A key no longer restarts it.
+    void setLfoSync(bool on, double cyclesPerSecond) {
+        lfoSync_ = on;
+        lfoSyncHz_ = cyclesPerSecond;
+    }
+
+    // Where the synced LFO stands in its cycle (0..1), as for the external clock.
+    void syncLfo(double phase) {
+        double difference = phase - lfoPhase_;
+        difference -= std::floor(difference + 0.5);
+        if (std::abs(difference) < 0.02) return;
+        lfoPhase_ = phase - std::floor(phase);
+        lfoJump_ = true;
     }
 
     // ---- Audio ------------------------------------------------------------
@@ -347,7 +375,7 @@ class Synth {
         applyButtons();
         // The slider sets the integrator's current: the rate follows its taper.
         const double lfoMax = panel.lfoAdvanced ? cal::kLfoAdvancedMaxHz : cal::kLfoMaxHz;
-        const double lfoHz = cal::kLfoMinHz + (lfoMax - cal::kLfoMinHz) * cal::taperA(panel.lfoRate);
+        const double lfoHz = lfoSync_ ? lfoSyncHz_ : cal::kLfoMinHz + (lfoMax - cal::kLfoMinHz) * cal::taperA(panel.lfoRate);
         lfoInc_ = lfoHz / fs_;
         extInc_ = extHz_ / fs_;
         for (auto& voice : voices_) voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
@@ -355,7 +383,8 @@ class Synth {
         cutoffTarget_ = static_cast<float>(cal::loaded(panel.cutoff, cal::kVcfFreqLoad)) * std::log2(cal::kCutoffMaxHz / cal::kCutoffMinHz);
         resonanceTarget_ = panel.resonance * cal::kResonanceMax;
         widthTarget_ = panel.pulseWidth;
-        volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain * (assign_ == Assign::Unison ? cal::kUnisonGain : 1.0f);
+        volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain;
+        voiceGain_ = assign_ == Assign::Unison ? cal::kUnisonGain : 1.0f;
         levelTarget_[0] = panel.pulseLevel * cal::kPulseLevel * cal::kMixerGain;
         levelTarget_[1] = panel.sawLevel * cal::kSawLevel * cal::kMixerGain;
         levelTarget_[2] = panel.subLevel * cal::kSubLevel * cal::kMixerGain;
@@ -364,7 +393,9 @@ class Synth {
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
         vcfModOct_ = static_cast<float>(cal::loaded(cal::taperA(panel.vcfMod), cal::kVcfModLoad)) * cal::kVcfModOctaves;
         vcfEnvOct_ = static_cast<float>(cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad)) * cal::kVcfEnvOctaves;
-        const float lever = modLever_ * panel.lfoMod * panel.lfoMod;
+        // The lever closes a switch in the instrument: half way counts as pushed.
+        const float pushed = panel.leverSwitch ? (modLever_ >= 0.5f ? 1.0f : 0.0f) : modLever_;
+        const float lever = pushed * panel.lfoMod * panel.lfoMod;
         leverVcoSemis_ = lever * cal::kLeverVcoSemis;
         leverVcfOct_ = lever * cal::kLeverVcfOctaves;
         bendVcfOct_ = bender_ * panel.bendVcf * cal::kBendVcfOctaves;
@@ -416,7 +447,7 @@ class Synth {
             voice.target = cpu_.note();
             voice.detune = detune;
             voice.glide = cpu_.glide();
-            voice.velocity = velocity_;
+            voice.velocity = static_cast<float>(cpu_.velocity()) * (1.0f / 127.0f);
             voice.gate = on && gate;
             if (on && retrigger) voice.retrigger = true;
         }
@@ -434,7 +465,12 @@ class Synth {
         } else if (before < 0.5 && lfoPhase_ >= 0.5) {
             fall = true;
         }
-        if (cpu_.takeClockReset()) { // the LFO starts from its head
+        if (lfoJump_) { // the tempo it follows has jumped
+            lfoJump_ = false;
+            rise = lfoPhase_ < 0.5;
+            fall = !rise;
+        }
+        if (cpu_.takeClockReset() && !lfoSync_) { // the LFO starts from its head
             lfoPhase_ = 0.0;
             rise = true;
             fall = false;
@@ -478,12 +514,16 @@ class Synth {
         resonance_ += (resonanceTarget_ - resonance_) * smooth_;
         width_ += (widthTarget_ - width_) * smooth_;
         volume_ += (volumeTarget_ - volume_) * smooth_;
+        pressure_ += (pressureTarget_ - pressure_) * smooth_;
+        drive_ += (panel.drive - drive_) * smooth_;
         for (size_t i = 0; i < 4; ++i) level_[i] += (levelTarget_[i] - level_[i]) * smooth_;
 
         // ---- The voices
         assignVoices();
         const float shift = pitchOffset_ + static_cast<float>(cpu_.keyShift()) + mod * vcoModSemis_ + triangle * leverVcoSemis_;
-        const float cutoffBase = cutoff_ + mod * vcfModOct_ + bendVcfOct_ + triangle * leverVcfOct_;
+        const float cutoffBase = cutoff_ + mod * vcfModOct_ + bendVcfOct_ + triangle * leverVcfOct_
+                                 + pressure_ * panel.pressureToVcf * cal::kPressureVcfOctaves;
+        const float pressureGain = 1.0f - panel.pressureToVca * (1.0f - pressure_);
         const double maxHz = std::min(0.45 * fs_, 28000.0);
         const bool lfoGate = panel.gateTrig == Cpu::GateTrig::Lfo;
         float sum = 0.0f;
@@ -522,7 +562,8 @@ class Synth {
             mix -= voice.dc;
 
             // VCF
-            const float octaves = cutoffBase + env * vcfEnvOct_ + panel.vcfKybd * (cv - static_cast<float>(cal::kLowestC)) / 12.0f;
+            const float octaves = cutoffBase + env * vcfEnvOct_ + panel.vcfKybd * (cv - static_cast<float>(cal::kLowestC)) / 12.0f
+                                  + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves;
             const double cutoffHz = std::clamp(static_cast<double>(cal::kCutoffMinHz) * std::exp2(static_cast<double>(octaves)), 5.0, maxHz);
             const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_);
 
@@ -531,13 +572,30 @@ class Synth {
             const float amp = panel.vcaMode == VcaMode::Env ? env : voice.gateLevel;
             sum += filtered * amp * velocityGain(voice.velocity);
         }
-        return sum * volume_;
+        float out = sum * voiceGain_ * pressureGain;
+        if (drive_ > 1.0e-4f) out = overdrive(out);
+        return out * volume_;
     }
 
+    // The level a key's velocity gives: by the curve (after the SH-01A) and
+    // by the velocity slider (after the Model 82), which reaches silence.
     float velocityGain(float velocity) const {
-        if (panel.velocity == VelocityCurve::Fixed) return 1.0f;
+        const float slider = 1.0f - panel.velToVca * (1.0f - velocity);
+        if (panel.velocity == VelocityCurve::Fixed) return slider;
         const float floor = cal::kVelocityFloor[static_cast<size_t>(panel.velocity) - 1];
-        return floor + (1.0f - floor) * velocity;
+        return slider * (floor + (1.0f - floor) * velocity);
+    }
+
+    // A fuzz after the VCA: a gain into a soft limiter that sits off centre,
+    // so both even and odd overtones appear. The first quarter of the knob
+    // fades it in.
+    float overdrive(float in) {
+        const float gain = 1.0f + cal::kDriveGain * drive_ * drive_;
+        const float bias = cal::kDriveBias * drive_;
+        float shaped = std::tanh(gain * in + bias) - std::tanh(bias);
+        driveDc_ += (shaped - driveDc_) * dcCoef_;
+        shaped = (shaped - driveDc_) / (1.0f + cal::kDriveMakeup * std::sqrt(drive_));
+        return in + std::min(1.0f, 4.0f * drive_) * (shaped - in);
     }
 
     Cpu cpu_;
@@ -553,9 +611,13 @@ class Synth {
     bool pendingRise_ = false, pendingFall_ = false;
     bool clockHigh_ = false;
 
+    bool lfoSync_ = false, lfoJump_ = false;
+    double lfoSyncHz_ = 2.0;
+
     float bender_ = 0.0f, modLever_ = 0.0f;
+    float pressureTarget_ = 0.0f, pressure_ = 0.0f;
+    float drive_ = 0.0f, driveDc_ = 0.0f, voiceGain_ = 1.0f;
     bool pedal_ = false;
-    float velocity_ = 1.0f;
     Assign assign_ = Assign::Mono;
     uint32_t age_ = 0;
 

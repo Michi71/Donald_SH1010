@@ -18,7 +18,7 @@ constexpr int kFader = 46;
 constexpr int kUpperBody = 214;
 constexpr int kLowerBody = 150;
 constexpr int kKeyboardHeight = 112;
-constexpr int kStripHeight = 38;
+constexpr int kStripHeight = 68;
 constexpr int kUpperY = kTitleHeight + kStripHeight;
 constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
 constexpr int kKeyboardY = kLowerY + kHeader + kLowerBody + 12;
@@ -197,7 +197,8 @@ Control* DonaldSH1010Editor::place(std::unique_ptr<Control> control, int width) 
 void DonaldSH1010Editor::buildStrip() {
     auto& state = processor_.apvts;
     int x = kMargin;
-    const int y = kTitleHeight + 4, height = 26;
+    int y = kTitleHeight + 4;
+    const int height = 26;
     const auto label = [&](const juce::String& text, int width) {
         stripLabels_.push_back({{x, y, width, height}, text});
         x += width;
@@ -272,6 +273,34 @@ void DonaldSH1010Editor::buildStrip() {
     combo(velocityCurve_, id::velocityCurve, {"FIXED", "LIGHT", "MEDIUM", "HEAVY"}, 82);
     label("A4", 22);
     number(masterTune_, id::masterTune, 84);
+    jassert(x <= kWidth);
+
+    // ---- The second row: after Softube's Model 82
+    x = kMargin;
+    y += height + 4;
+    const auto bar = [&](const juce::String& text, int labelWidth, juce::Slider& slider, const char* paramId, const juce::String& tip) {
+        label(text, labelWidth);
+        slider.setSliderStyle(juce::Slider::LinearBar);
+        slider.setColour(juce::Slider::textBoxTextColourId, colour::legend);
+        slider.setTooltip(tip);
+        put(slider, 70);
+        sliderAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, paramId, slider));
+        x += 6;
+    };
+    label("LFO SYNC", 62);
+    lfoSync_.setTooltip("The LFO in step with the host's tempo: one cycle in this time. The RATE slider rests.");
+    combo(lfoSync_, id::lfoSync, {"OFF", "4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16"}, 84);
+    x += 6;
+    label("TRIGGER", 56);
+    triggerMode_.setTooltip("The modulation wheel: a switch as the SH-101's bender (ORIGINAL), or by degrees");
+    combo(triggerMode_, id::triggerMode, {"ORIGINAL", "CONTINUOUS"}, 112);
+    x += 6;
+    bar("VEL > VCF", 64, amounts_[0], id::velToVcf, "How far the key velocity opens the filter");
+    bar("VEL > VCA", 64, amounts_[1], id::velToVca, "How far the key velocity sets the level");
+    bar("AT > VCF", 56, amounts_[2], id::atToVcf, "How far aftertouch opens the filter");
+    bar("AT > VCA", 56, amounts_[3], id::atToVca, "How far aftertouch sets the level");
+    bar("DRIVE", 42, amounts_[4], id::drive, "Overdrive after the VCA");
+    bar("DOUBLING", 64, amounts_[5], id::doubling, "A second voice: beside the first up to 5, spread to the sides above");
     jassert(x <= kWidth);
 }
 

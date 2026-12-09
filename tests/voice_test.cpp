@@ -9,6 +9,7 @@
 #include <cmath>
 #include <vector>
 
+#include <sh1010/doubling.h>
 #include <sh1010/synth.h>
 
 using namespace sh1010;
@@ -453,4 +454,143 @@ TEST_CASE("the sawtooth LFO ramps the pitch up and its reverse down", "[voice][s
         else
             CHECK(late < early / 1.05);
     }
+}
+
+// ---- After Softube's Model 82 -------------------------------------------
+
+namespace {
+
+// How far the pitch sways: the longest against the shortest cycle of the
+// second half, in semitones.
+double sway(const std::vector<float>& x) {
+    size_t last = 0, shortest = x.size(), longest = 0;
+    for (size_t i = x.size() / 2 + 1; i < x.size(); ++i) {
+        if (!(x[i - 1] < 0.0f && x[i] >= 0.0f)) continue;
+        if (last != 0) {
+            shortest = std::min(shortest, i - last);
+            longest = std::max(longest, i - last);
+        }
+        last = i;
+    }
+    return longest == 0 ? 0.0 : semitones(static_cast<double>(longest), static_cast<double>(shortest));
+}
+
+} // namespace
+
+TEST_CASE("the velocity sliders set the level down to silence and open the filter", "[voice][model82]") {
+    const auto level = [](float toVca, float toVcf, float velocity) {
+        auto synth = plainSynth();
+        synth.panel.cutoff = 0.3f;
+        synth.panel.velToVca = toVca;
+        synth.panel.velToVcf = toVcf;
+        synth.noteOn(60, velocity);
+        render(synth, 0.2);
+        return rms(render(synth, 0.3));
+    };
+    CHECK(level(0.0f, 0.0f, 0.1f) == Approx(level(0.0f, 0.0f, 1.0f)).epsilon(0.01));
+    CHECK(level(1.0f, 0.0f, 0.0f) < 0.02f * level(1.0f, 0.0f, 1.0f));
+    CHECK(level(0.5f, 0.0f, 0.0f) == Approx(0.5f * level(0.5f, 0.0f, 1.0f)).epsilon(0.03));
+    CHECK(level(0.0f, 1.0f, 1.0f) > 1.5f * level(0.0f, 1.0f, 0.1f)); // more of the sawtooth comes through
+}
+
+TEST_CASE("aftertouch sets the level and opens the filter by its sliders", "[voice][model82]") {
+    const auto level = [](float toVca, float toVcf, float pressure) {
+        auto synth = plainSynth();
+        synth.panel.cutoff = 0.3f;
+        synth.panel.pressureToVca = toVca;
+        synth.panel.pressureToVcf = toVcf;
+        synth.noteOn(60);
+        synth.setPressure(pressure);
+        render(synth, 0.2);
+        return rms(render(synth, 0.3));
+    };
+    CHECK(level(0.0f, 0.0f, 1.0f) == Approx(level(0.0f, 0.0f, 0.0f)).epsilon(0.01));
+    CHECK(level(1.0f, 0.0f, 0.0f) < 0.01f * level(1.0f, 0.0f, 1.0f));
+    CHECK(level(1.0f, 0.0f, 1.0f) == Approx(level(0.0f, 0.0f, 0.0f)).epsilon(0.01)); // full pressure: the level of the volume knob
+    CHECK(level(0.0f, 1.0f, 1.0f) > 1.5f * level(0.0f, 1.0f, 0.0f));
+}
+
+TEST_CASE("the modulation lever is a switch, or works by degrees", "[voice][model82]") {
+    const auto vibrato = [](bool asSwitch, float lever) {
+        auto synth = plainSynth();
+        synth.panel.lfoRate = 0.8f;
+        synth.panel.lfoMod = 1.0f;
+        synth.panel.leverSwitch = asSwitch;
+        synth.setModLever(lever);
+        synth.noteOn(69);
+        return sway(render(synth, 2.0));
+    };
+    const double full = vibrato(true, 1.0f);
+    CHECK(full > 4.0); // three semitones each way
+    CHECK(vibrato(true, 0.4f) < 0.2);
+    CHECK(vibrato(true, 0.6f) == Approx(full).margin(0.3));
+    CHECK(vibrato(false, 0.5f) == Approx(0.5 * full).margin(0.5));
+}
+
+TEST_CASE("the synced LFO takes its rate and its place from the tempo", "[voice][model82]") {
+    auto synth = plainSynth();
+    synth.panel.lfoRate = 1.0f;
+    synth.setLfoSync(true, 2.0);
+    render(synth, 0.01);
+    CHECK(synth.lfoHz() == Approx(2.0).epsilon(0.001));
+
+    synth.syncLfo(0.75); // the second half of the cycle: the clock is low
+    render(synth, 0.001);
+    CHECK_FALSE(synth.clockHigh());
+    synth.syncLfo(0.1);
+    render(synth, 0.001);
+    CHECK(synth.clockHigh());
+
+    // A key does not restart it, as it does the free LFO in LFO mode.
+    synth.panel.gateTrig = Cpu::GateTrig::Lfo;
+    synth.syncLfo(0.75);
+    render(synth, 0.001);
+    synth.noteOn(60);
+    render(synth, 0.001);
+    CHECK_FALSE(synth.clockHigh());
+
+    synth.setLfoSync(false, 0.0);
+    render(synth, 0.01);
+    CHECK(synth.lfoHz() > 20.0);
+}
+
+TEST_CASE("drive flattens the wave and stays within bounds", "[voice][model82]") {
+    const auto play = [](float drive) {
+        auto synth = plainSynth();
+        synth.panel.volume = 1.0f;
+        synth.panel.drive = drive;
+        synth.noteOn(57);
+        render(synth, 0.2);
+        return render(synth, 0.3);
+    };
+    const auto clean = play(0.0f), driven = play(1.0f);
+    CHECK(peak(driven) / rms(driven) < peak(clean) / rms(clean) - 0.15f);
+    CHECK(peak(driven) <= 1.0f);
+    CHECK(rms(driven) > rms(clean));
+    double offset = 0.0;
+    for (const float v : driven) offset += v;
+    CHECK(std::abs(offset / static_cast<double>(driven.size())) < 0.01); // no DC from the lopsided limiter
+}
+
+TEST_CASE("doubling: nothing at zero, a second voice in the centre, then to the sides", "[voice][model82]") {
+    std::vector<float> in(static_cast<size_t>(kRate) / 2);
+    for (size_t i = 0; i < in.size(); ++i) in[i] = std::sin(2.0f * 3.14159265f * 220.0f * static_cast<float>(i) / static_cast<float>(kRate));
+    const auto run = [&](float amount, std::vector<float>& left, std::vector<float>& right) {
+        Doubling doubling;
+        doubling.prepare(kRate);
+        left.assign(in.size(), 0.0f);
+        right.assign(in.size(), 0.0f);
+        doubling.process(in.data(), left.data(), right.data(), static_cast<int>(in.size()), amount);
+    };
+    std::vector<float> left, right;
+    run(0.0f, left, right);
+    CHECK(left == in);
+    CHECK(right == in);
+    run(0.5f, left, right);
+    CHECK(left == right);
+    CHECK(left != in);
+    run(1.0f, left, right);
+    CHECK(left == in); // the first voice alone on the left ...
+    CHECK(right != in); // ... and the second on the right
+    CHECK(rms(right) == Approx(rms(in)).epsilon(0.05));
 }

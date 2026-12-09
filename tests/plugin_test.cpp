@@ -58,7 +58,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 47);
+    CHECK(ids.size() == 55);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -277,4 +277,89 @@ TEST_CASE("a state from before the lower ranges keeps its octave", "[plugin][sta
     DonaldSH1010Processor b;
     b.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
     CHECK(choice(b, sh1010plug::id::vcoRange) == 3); // what was 8' is 8'
+}
+
+TEST_CASE("the sequencer keeps the velocity of its steps, also through the state", "[plugin][model82]") {
+    juce::MemoryBlock saved;
+    DonaldSH1010Processor a;
+    a.prepareToPlay(48000.0, 256);
+    setChoice(a, sh1010plug::id::seqMode, 1);
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(40)), 0);
+    midi.addEvent(juce::MidiMessage::noteOff(1, 60), 100);
+    midi.addEvent(juce::MidiMessage::noteOn(1, 64, static_cast<juce::uint8>(110)), 150);
+    midi.addEvent(juce::MidiMessage::noteOff(1, 64), 200);
+    a.processBlock(buffer, midi);
+    midi.clear();
+    a.processBlock(buffer, midi);
+    a.getStateInformation(saved);
+
+    DonaldSH1010Processor b;
+    b.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    b.processBlock(buffer, midi);
+    REQUIRE(b.engine().cpu().sequenceLength() == 2);
+    CHECK(b.engine().cpu().step(0).velocity == 40);
+    CHECK(b.engine().cpu().step(1).velocity == 110);
+
+    // A state from before the steps had a velocity: four digits a step.
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    REQUIRE(xml != nullptr);
+    auto* sequence = xml->getChildByName("Sequence");
+    REQUIRE(sequence != nullptr);
+    sequence->setAttribute("steps", "003c0240");
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary(*xml, old);
+    DonaldSH1010Processor c;
+    c.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+    c.processBlock(buffer, midi);
+    REQUIRE(c.engine().cpu().sequenceLength() == 2);
+    CHECK(c.engine().cpu().step(1).note == 64);
+    CHECK(c.engine().cpu().step(1).tie);
+    CHECK(c.engine().cpu().step(1).velocity == 127);
+}
+
+TEST_CASE("aftertouch reaches the engine", "[plugin][model82]") {
+    const auto level = [](int pressure) {
+        DonaldSH1010Processor p;
+        p.prepareToPlay(48000.0, 512);
+        p.apvts.getParameter(sh1010plug::id::atToVca)->setValueNotifyingHost(1.0f);
+        juce::AudioBuffer<float> buffer(2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.9f), 0);
+        midi.addEvent(juce::MidiMessage::channelPressureChange(1, pressure), 1);
+        for (int i = 0; i < 8; ++i) {
+            p.processBlock(buffer, midi);
+            midi.clear();
+        }
+        return buffer.getRMSLevel(0, 0, 512);
+    };
+    CHECK(level(127) > 0.01f);
+    CHECK(level(0) < 0.01f * level(127));
+}
+
+TEST_CASE("doubling spreads the voice over the two channels and sums for one", "[plugin][model82]") {
+    const auto play = [](float doubling, int channels) {
+        DonaldSH1010Processor p;
+        p.prepareToPlay(48000.0, 512);
+        p.apvts.getParameter(sh1010plug::id::doubling)->setValueNotifyingHost(doubling);
+        juce::AudioBuffer<float> buffer(channels, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.9f), 0);
+        for (int i = 0; i < 20; ++i) {
+            p.processBlock(buffer, midi);
+            midi.clear();
+        }
+        return buffer;
+    };
+    const auto difference = [](const juce::AudioBuffer<float>& buffer) {
+        float sum = 0.0f;
+        for (int i = 0; i < buffer.getNumSamples(); ++i) sum += std::abs(buffer.getSample(0, i) - buffer.getSample(1, i));
+        return sum / static_cast<float>(buffer.getNumSamples());
+    };
+    CHECK(difference(play(0.0f, 2)) == 0.0f);
+    CHECK(difference(play(0.5f, 2)) < 1.0e-6f); // the second voice in the centre
+    CHECK(difference(play(1.0f, 2)) > 0.01f);
+    const auto mono = play(1.0f, 1);
+    CHECK(mono.getRMSLevel(0, 0, 512) > 0.01f);
 }
