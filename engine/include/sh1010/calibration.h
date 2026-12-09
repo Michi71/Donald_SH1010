@@ -109,9 +109,28 @@ inline constexpr float kBendVcfOctaves = 1.0f;
 // works in proportion.
 inline constexpr float kLeverVcoSemis = 10.75f;
 inline constexpr float kLeverVcfOctaves = 0.97f;
-// The noise at the top of its slider against the saw at the top of its own
-// (effective values): it drives the filter's input well into saturation.
-inline constexpr float kNoiseLevel = 4.5f;
+// The noise at the top of its slider against the saw at the top of its own,
+// set so that the two compare at the output as they do there (4.5 to 1 in
+// effective value while the slider is low): at its top the noise runs well
+// into the filter's ceiling.
+inline constexpr float kNoiseLevel = 5.5f;
+
+// Feedback gain of the filter with RES at its top, and the curve of the
+// slider (the gain is the travel to this power). The four-pole loop
+// oscillates from a gain of 4: that is reached just below 8 on the slider,
+// and the height of the resonance below it follows the measurement within
+// a decibel up to 6. (The filter also makes up half of the level the pass
+// band loses to the feedback, in decibels, and limits at its output: see
+// vcf.h.)
+inline constexpr float kResonanceMax = 5.75f;
+inline constexpr float kResonanceCurve = 1.5f;
+// Level of the saw at the top of its mixer slider against the filter's
+// ceiling of 1: the saw alone passes all but straight, two sources begin to
+// be limited.
+inline constexpr float kMixerGain = 0.67f;
+// Make-up gain after the VCA: the saw alone at each plugin's default volume
+// is as loud here as there.
+inline constexpr float kOutputGain = 1.1f;
 // Pulse width at the top of the slider (the specification says "50% ~ 0%").
 inline constexpr float kMinPulseWidth = 0.007f;
 
@@ -142,16 +161,9 @@ inline constexpr double kA4Hz = 440.0;
 // voltage at 1.75 times the peak.
 inline constexpr float kAttackTarget = 1.75f;
 
-// Feedback gain of the filter with RES at its top. The four-pole loop starts
-// to oscillate at 4, so the oscillation sets in near the top of the slider,
-// as the manual describes.
-inline constexpr float kResonanceMax = 4.8f;
-
-// Level of one source at the top of its mixer slider, at the filter input.
-// The filter's input stage saturates softly around 1.
-inline constexpr float kMixerGain = 0.35f;
-// Make-up gain after the VCA.
-inline constexpr float kOutputGain = 1.0f;
+// A trace of noise at the filter's input, 80 dB below a source at the top of
+// its slider: what lets the filter start to oscillate with the mixer closed.
+inline constexpr float kFilterHiss = 1.0e-4f;
 
 // ---- Beyond the SH-101 (after Roland's SH-01A) -------------------------------
 // None of these is in the SH-101; the SH-01A's documents name the functions

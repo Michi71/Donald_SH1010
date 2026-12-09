@@ -381,7 +381,7 @@ class Synth {
         for (auto& voice : voices_) voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
 
         cutoffTarget_ = static_cast<float>(cal::loaded(panel.cutoff, cal::kVcfFreqLoad)) * cal::kVcfFreqOctaves;
-        resonanceTarget_ = panel.resonance * cal::kResonanceMax;
+        resonanceTarget_ = std::pow(panel.resonance, cal::kResonanceCurve) * cal::kResonanceMax;
         widthTarget_ = panel.pulseWidth;
         volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain;
         voiceGain_ = assign_ == Assign::Unison ? cal::kUnisonGain : 1.0f;
@@ -498,7 +498,9 @@ class Synth {
 
         const float phase = static_cast<float>(lfoPhase_);
         const float triangle = phase < 0.5f ? 4.0f * phase - 1.0f : 3.0f - 4.0f * phase;
-        const float hiss = noise();
+        // The noise is made at the output's rate: every second sample of the doubled one.
+        if (oversampling_ == 1 || (noiseTick_ ^= 1u) != 0) hiss_ = noise();
+        const float hiss = hiss_;
         float mod = triangle;
         switch (panel.lfoWave) {
         case LfoWave::Triangle: break;
@@ -557,7 +559,7 @@ class Synth {
             const Vco::Out vco = voice.vco.process(hz / fs_, width, panel.subMode);
 
             // Source mixer, AC coupled
-            float mix = vco.pulse * level_[0] + vco.saw * level_[1] + vco.sub * level_[2] + hiss * level_[3];
+            float mix = vco.pulse * level_[0] + vco.saw * level_[1] + vco.sub * level_[2] + hiss * (level_[3] + cal::kFilterHiss);
             voice.dc += (mix - voice.dc) * dcCoef_;
             mix -= voice.dc;
 
@@ -635,6 +637,8 @@ class Synth {
     std::array<float, 4> levelTarget_{}, level_{};
 
     std::array<float, 3> pink_{};
+    float hiss_ = 0.0f;
+    uint32_t noiseTick_ = 0;
     uint32_t lastTrigger_ = 0;
     Cpu::Seq requestedSeq_ = Cpu::Seq::Off;
     uint32_t rng_ = 0x12345678u;

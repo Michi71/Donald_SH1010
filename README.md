@@ -151,12 +151,17 @@ service notes, schematic, ROM dump) are not part of the repository.
   key from which KYBD counts and the taper of the portamento pot. These
   are that model's figures, not measurements of an SH-101; they replace
   guesses and, for the filter, estimates drawn from the diagram.
-- **Chosen, to be measured on a real unit:** the output level, the amount of
-  resonance and the saturation of the filter. Neither the service notes nor
-  any measurement found in public gives these. Where the Model 82 differs
-  from what the diagram and the specification give (levels of pulse and sub
-  oscillator, envelope times, LFO range, the longest portamento), the
-  plugin keeps the latter.
+  Likewise the filter's behaviour under level: the curve of the RES slider
+  and where the oscillation sets in (just below 8), the level the pass band
+  keeps with the resonance up, the ceiling at the filter's output that
+  holds the oscillation and that the mixer overdrives, and the output level.
+  The model follows these measurements in what it does, not in how the
+  Model 82 does it, which is not known.
+- **Chosen:** how firmly the filter's ceiling sets in and the trace of noise
+  that starts its oscillation. Where the Model 82 differs from what the
+  diagram and the specification give (levels of pulse and sub oscillator,
+  envelope times, LFO range, the longest portamento), the plugin keeps the
+  latter.
 - **The ROM dump** of the processor that was available holds only the first
   176 bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as
   the low byte of the address. The processor is therefore a behavioural model

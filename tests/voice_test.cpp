@@ -629,3 +629,37 @@ TEST_CASE("the ENV slider sweeps the cutoff in proportion, and the portamento po
     const double covered = semitones(frequency(render(synth, 0.04)), 220.0) / 12.0;
     CHECK(covered == Approx(0.66).margin(0.05));
 }
+
+TEST_CASE("the filter starts to oscillate by itself just below 8 and holds its level", "[voice][model82]") {
+    const auto level = [](float resonance) {
+        Synth synth;
+        synth.panel = Panel{};
+        synth.panel.vcaMode = VcaMode::Gate;
+        synth.panel.sawLevel = 0.0f; // the mixer closed from the start
+        synth.panel.cutoff = 0.6f;
+        synth.panel.resonance = resonance;
+        synth.panel.volume = 1.0f;
+        synth.prepare(kRate);
+        synth.noteOn(60);
+        render(synth, 3.0);
+        return rms(render(synth, 0.5));
+    };
+    CHECK(level(0.75f) < 0.001f);
+    CHECK(level(0.82f) > 0.2f);
+    CHECK(level(1.0f) < 1.6f * level(0.85f)); // the ceiling, not the slider, sets the level
+}
+
+TEST_CASE("the mixer overdrives the filter: the saw alone passes, the noise is limited", "[voice][model82]") {
+    const auto level = [](float saw, float noise) {
+        auto synth = plainSynth();
+        synth.panel.sawLevel = saw;
+        synth.panel.noiseLevel = noise;
+        synth.panel.volume = 1.0f;
+        synth.noteOn(57);
+        render(synth, 0.3);
+        return rms(render(synth, 1.0));
+    };
+    CHECK(level(1.0f, 0.0f) == Approx(4.0f * level(0.25f, 0.0f)).epsilon(0.05));
+    CHECK(level(0.0f, 0.1f) == Approx(4.5f * level(0.1f, 0.0f)).epsilon(0.15)); // as measured on the Model 82
+    CHECK(level(0.0f, 1.0f) < 6.0f * level(0.0f, 0.1f));                        // ten times the slider, far less at the output
+}

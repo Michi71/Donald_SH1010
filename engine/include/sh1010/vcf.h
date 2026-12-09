@@ -7,9 +7,14 @@
 //
 // The four stages are solved without a delay in the feedback loop
 // (zero-delay feedback, trapezoidal integrators), so the cutoff and the pitch
-// of the self-oscillation stay where they belong up to high frequencies. The
-// input stage saturates: it is what limits the oscillation and what the
-// mixer overdrives.
+// of the self-oscillation stay where they belong up to high frequencies.
+//
+// The filter limits at its output, and the feedback takes the limited
+// signal: that holds the oscillation at one level whatever the RES slider
+// says beyond its onset, and it is what the mixer overdrives. With the
+// feedback up, the input is raised by the root of (1 + k), which gives back
+// half of the level, in decibels, that the pass band loses. Both follow
+// measurements of Softube's Model 82 (see calibration.h).
 #pragma once
 
 #include <cmath>
@@ -27,17 +32,30 @@ class Vcf {
         const float G2 = G * G;
         // The output of the cascade is G^4 * u + S for the input u.
         const float S = b * (G2 * G * s_[0] + G2 * s_[1] + G * s_[2] + s_[3]);
-        float u = (in - k * S) / (1.0f + k * G2 * G2);
-        u = std::tanh(u);
+        const float G4 = G2 * G2;
+        const float x = in * std::sqrt(1.0f + k);
+        // The loop is solved as if it were linear; the feedback then takes
+        // the limited value of the output that solution gives.
+        const float linear = (x - k * S) / (1.0f + k * G4);
+        float u = x - k * kCeiling * saturate((G4 * linear + S) / kCeiling);
         for (float& state : s_) {
             const float v = (u - state) * G;
             u = v + state;
             state = u + v;
         }
-        return u;
+        return kCeiling * saturate(u / kCeiling);
     }
 
+    // The level the output cannot pass.
+    static constexpr float kCeiling = 1.0f;
+
   private:
+    // Straight up to about two thirds of the ceiling of 1, then a firm knee.
+    static float saturate(float x) {
+        const float x2 = x * x;
+        return x / std::sqrt(std::sqrt(1.0f + x2 * x2));
+    }
+
     float s_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 
