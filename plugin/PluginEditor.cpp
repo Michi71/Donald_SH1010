@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 
 #include "PatchImport.h"
+#include "Skin.h"
 
 namespace {
 
@@ -29,16 +30,6 @@ constexpr int kLayerHeight = kHeader + kLowerBody; // a layer is a row like the 
 constexpr int kHeight = kLayerY + kZoneHeight + kMargin;
 
 constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMICS", "MODULATION", "FILTER", "EFFECTS"};
-
-void drawLamp(juce::Graphics& g, juce::Rectangle<int> area, bool on) {
-    const auto lamp = area.toFloat();
-    if (on) {
-        g.setColour(colour::lampOn.withAlpha(0.35f));
-        g.fillEllipse(lamp.expanded(3.0f));
-    }
-    g.setColour(on ? colour::lampOn : colour::lampOff);
-    g.fillEllipse(lamp);
-}
 
 template <typename Sections>
 void drawSections(juce::Graphics& g, const Sections& sections) {
@@ -473,6 +464,11 @@ void DonaldSH1010Editor::loadPatch() {
 
 void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.fillAll(colour::panel);
+    if (const auto& surface = skin::image("panel"); surface.isValid()) { // repeated at half its size in pixels
+        g.setFillType(juce::FillType(surface, juce::AffineTransform::scale(0.5f)));
+        g.setOpacity(1.0f);
+        g.fillAll();
+    }
 
     // the name plate
     g.setColour(colour::accent);
@@ -484,8 +480,8 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     for (const auto& [area, text] : titleLabels_) g.drawText(text, area, juce::Justification::centredLeft);
 
     drawSections(g, sections_);
-    drawLamp(g, clockLampArea_, clockLamp_);
-    drawLamp(g, gateLampArea_, gateLamp_);
+    drawLamp(g, clockLampArea_.toFloat(), clockLamp_);
+    drawLamp(g, gateLampArea_.toFloat(), gateLamp_);
 
     g.setColour(colour::ink);
     g.setFont(panelFont(12.0f, true));

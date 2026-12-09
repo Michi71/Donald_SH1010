@@ -61,6 +61,16 @@ The panel has one control per control of the instrument. On top of that:
 - The sequence and the key transposition are saved with the project, as the
   battery keeps them in the instrument.
 
+## The panel's pictures
+
+Knobs, fader caps, switch caps, keys, lamps and the panel's surface are
+drawn with the pictures in `assets/skin`; they were made with an image
+model and cut free by hand. Each is optional: a part without its picture is
+drawn in code, as are all legends, scales and slots. `plugin/Skin.h` lists
+the pictures; the folder named by the environment variable
+`SH1010_SKIN_DIR` is read instead of the built-in ones, to try others
+without building.
+
 ## Beyond the SH-101
 
 The panel shows the SH-101's sections and controllers. Underneath, a row

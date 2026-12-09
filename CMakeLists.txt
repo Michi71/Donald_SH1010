@@ -81,6 +81,13 @@ file(GLOB SH1010_FONTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/fon
 juce_add_binary_data(DonaldSH1010Fonts HEADER_NAME FontData.h NAMESPACE FontData SOURCES ${SH1010_FONTS})
 set_target_properties(DonaldSH1010Fonts PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
+# The panel's pictures, if there are any: without them it is drawn by hand.
+file(GLOB SH1010_SKIN CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/skin/*.png")
+if(SH1010_SKIN)
+  juce_add_binary_data(DonaldSH1010Skin HEADER_NAME SkinData.h NAMESPACE SkinData SOURCES ${SH1010_SKIN})
+  set_target_properties(DonaldSH1010Skin PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+endif()
+
 add_library(SharedCode INTERFACE)
 target_compile_features(SharedCode INTERFACE cxx_std_20)
 if(MSVC)
@@ -98,6 +105,10 @@ target_compile_definitions(SharedCode
     CMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
     VERSION="${CURRENT_VERSION}"
     PRODUCT_NAME_WITHOUT_VERSION="Donald SH-1010")
+if(SH1010_SKIN)
+  target_compile_definitions(SharedCode INTERFACE SH1010_HAS_SKIN=1)
+  target_link_libraries(SharedCode INTERFACE DonaldSH1010Skin)
+endif()
 
 target_link_libraries(SharedCode
     INTERFACE

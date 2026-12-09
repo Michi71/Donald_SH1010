@@ -3,6 +3,7 @@
 #include "PanelComponents.h"
 
 #include "FontData.h"
+#include "Skin.h"
 
 namespace sh1010plug {
 
@@ -25,6 +26,16 @@ void drawCaption(juce::Graphics& g, const juce::String& text, juce::Rectangle<in
 }
 
 } // namespace
+
+void drawLamp(juce::Graphics& g, juce::Rectangle<float> area, bool on) {
+    if (skin::draw(g, on ? "lamp_on" : "lamp_off", area.withSizeKeepingCentre(22.0f, 22.0f))) return;
+    if (on) {
+        g.setColour(colour::lampOn.withAlpha(0.35f));
+        g.fillEllipse(area.expanded(3.0f));
+    }
+    g.setColour(on ? colour::lampOn : colour::lampOff);
+    g.fillEllipse(area);
+}
 
 juce::Font panelFont(float height, bool bold) { return juce::Font(juce::FontOptions(face(bold)).withHeight(height * 1.12f)); }
 
@@ -64,6 +75,7 @@ void PanelLook::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int
     g.setColour(colour::slot);
     g.fillRoundedRectangle(juce::Rectangle<float>(centre - 2.5f, area.getY() - 6.0f, 5.0f, area.getHeight() + 12.0f), 2.0f);
 
+    if (skin::draw(g, "fader_cap", juce::Rectangle<float>(34.0f, 40.0f).withCentre({centre, sliderPos}))) return;
     const juce::Rectangle<float> cap(centre - 9.0f, sliderPos - 13.0f, 18.0f, 26.0f);
     g.setColour(juce::Colours::black.withAlpha(0.3f));
     g.fillRoundedRectangle(cap.translated(1.0f, 2.0f), 2.5f);
@@ -86,11 +98,28 @@ void PanelLook::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int
         const auto outer = centre.getPointOnCircumference(radius + 6.0f, angle);
         g.drawLine(juce::Line<float>(inner, outer), 1.0f);
     }
+    const float angle = startAngle + (endAngle - startAngle) * proportion;
+    if (const auto& knob = skin::image("knob"); knob.isValid()) {
+        // The picture is the knob from above with its pointer at twelve; it is turned about its middle.
+        const float scale = 2.0f * radius / static_cast<float>(juce::jmax(knob.getWidth(), knob.getHeight()));
+        // its shadow on the panel stays where it is while the knob turns
+        for (int i = 0; i < 4; ++i) {
+            g.setColour(juce::Colours::black.withAlpha(0.09f));
+            g.fillEllipse(juce::Rectangle<float>(2.0f * radius, 2.0f * radius).withCentre(centre.translated(1.0f, 3.0f)).expanded(static_cast<float>(i)));
+        }
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setOpacity(1.0f); // a picture is drawn with the opacity of the colour set last
+        g.drawImageTransformed(knob, juce::AffineTransform::translation(-0.5f * static_cast<float>(knob.getWidth()), -0.5f * static_cast<float>(knob.getHeight()))
+                                         .scaled(scale)
+                                         .rotated(angle)
+                                         .translated(centre));
+        skin::draw(g, "knob_light", juce::Rectangle<float>(2.0f * radius, 2.0f * radius).withCentre(centre));
+        return;
+    }
     g.setColour(juce::Colours::black.withAlpha(0.3f));
     g.fillEllipse(juce::Rectangle<float>(2.0f * radius, 2.0f * radius).withCentre(centre.translated(1.0f, 2.0f)));
     g.setColour(colour::cap);
     g.fillEllipse(juce::Rectangle<float>(2.0f * radius, 2.0f * radius).withCentre(centre));
-    const float angle = startAngle + (endAngle - startAngle) * proportion;
     g.setColour(colour::capLine);
     g.drawLine(juce::Line<float>(centre.getPointOnCircumference(radius * 0.35f, angle), centre.getPointOnCircumference(radius - 1.5f, angle)), 2.2f);
 }
@@ -109,7 +138,7 @@ PanelSlider::PanelSlider(juce::AudioProcessorValueTreeState& state, const char* 
 void PanelSlider::resized() {
     auto area = getLocalBounds();
     area.removeFromBottom(static_cast<int>(kCaptionHeight) + 12);
-    slider_.setBounds(slider_.isRotary() ? area : area.reduced(0, 10));
+    slider_.setBounds(slider_.isRotary() ? area : area.reduced(0, 1)); // the track's ends lie 22 inside, as before
 }
 
 void PanelSlider::paint(juce::Graphics& g) {
@@ -165,10 +194,12 @@ void SlideSwitch::paint(juce::Graphics& g) {
     const auto slot = track();
     g.setColour(colour::slot);
     g.fillRoundedRectangle(slot, 3.0f);
-    g.setColour(colour::cap.brighter(0.5f));
-    g.fillRoundedRectangle(juce::Rectangle<float>(14.0f, 14.0f).withCentre({slot.getCentreX(), positionY(value_)}), 2.0f);
-    g.setColour(colour::capLine);
-    g.fillRect(juce::Rectangle<float>(10.0f, 2.0f).withCentre({slot.getCentreX(), positionY(value_)}));
+    if (!skin::draw(g, "switch_cap", juce::Rectangle<float>(22.0f, 22.0f).withCentre({slot.getCentreX(), positionY(value_)}))) {
+        g.setColour(colour::cap.brighter(0.5f));
+        g.fillRoundedRectangle(juce::Rectangle<float>(14.0f, 14.0f).withCentre({slot.getCentreX(), positionY(value_)}), 2.0f);
+        g.setColour(colour::capLine);
+        g.fillRect(juce::Rectangle<float>(10.0f, 2.0f).withCentre({slot.getCentreX(), positionY(value_)}));
+    }
 
     g.setFont(panelFont(11.0f, true));
     for (int i = 0; i < positions_.size(); ++i) {
@@ -217,19 +248,21 @@ bool LampButton::lit() const {
 void LampButton::paint(juce::Graphics& g) {
     auto area = getLocalBounds().toFloat();
     const auto lampArea = juce::Rectangle<float>(9.0f, 9.0f).withCentre({area.getCentreX(), 8.0f});
-    const bool on = lit();
-    if (on) {
-        g.setColour(colour::lampOn.withAlpha(0.35f));
-        g.fillEllipse(lampArea.expanded(3.0f));
-    }
-    g.setColour(on ? colour::lampOn : colour::lampOff);
-    g.fillEllipse(lampArea);
+    drawLamp(g, lampArea, lit());
 
     const auto key = juce::Rectangle<float>(area.getWidth() - 12.0f, 26.0f).withCentre({area.getCentreX(), 34.0f});
-    g.setColour(juce::Colours::black.withAlpha(0.3f));
-    g.fillRoundedRectangle(key.translated(1.0f, down_ ? 1.0f : 2.5f), 3.0f);
-    g.setColour(down_ ? colour::legend.darker(0.15f) : colour::legend);
-    g.fillRoundedRectangle(key.translated(0.0f, down_ ? 1.5f : 0.0f), 3.0f);
+    const bool pressedPicture = down_ && skin::image("button_down").isValid();
+    if (const auto& picture = skin::image(pressedPicture ? "button_down" : "button"); picture.isValid()) {
+        // stretched to the key's width, which differs from button to button
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setOpacity(1.0f); // a picture is drawn with the opacity of the colour set last
+        g.drawImage(picture, key.expanded(3.0f).translated(0.0f, down_ && !pressedPicture ? 1.5f : 0.0f), juce::RectanglePlacement::stretchToFit);
+    } else {
+        g.setColour(juce::Colours::black.withAlpha(0.3f));
+        g.fillRoundedRectangle(key.translated(1.0f, down_ ? 1.0f : 2.5f), 3.0f);
+        g.setColour(down_ ? colour::legend.darker(0.15f) : colour::legend);
+        g.fillRoundedRectangle(key.translated(0.0f, down_ ? 1.5f : 0.0f), 3.0f);
+    }
 
     g.setColour(colour::ink);
     g.setFont(panelFont(11.0f, true));

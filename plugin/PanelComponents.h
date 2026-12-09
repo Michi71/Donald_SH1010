@@ -28,6 +28,9 @@ inline const juce::Colour accent{0xffd8402f};
 
 juce::Font panelFont(float height, bool bold = false);
 
+// A lamp of the panel, centred in the area.
+void drawLamp(juce::Graphics& g, juce::Rectangle<float> area, bool on);
+
 // Draws the sliders and knobs.
 class PanelLook final : public juce::LookAndFeel_V4 {
   public:
@@ -36,6 +39,8 @@ class PanelLook final : public juce::LookAndFeel_V4 {
                           juce::Slider::SliderStyle, juce::Slider&) override;
     void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height, float sliderPosProportional, float rotaryStartAngle,
                           float rotaryEndAngle, juce::Slider&) override;
+    // Half a fader cap: the room the track leaves at either end, so that the cap is not cut off there.
+    int getSliderThumbRadius(juce::Slider&) override { return 21; }
     juce::Font getComboBoxFont(juce::ComboBox&) override { return panelFont(14.0f); }
     juce::Font getPopupMenuFont() override { return panelFont(15.0f); }
 };
