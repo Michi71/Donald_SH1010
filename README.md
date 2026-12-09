@@ -114,6 +114,18 @@ The Model 82's manual gives no figures either: the reach of velocity and
 aftertouch into the filter, the drive's curve and the doubling's delay are
 chosen (see `calibration.h`).
 
+The third row holds what was taken from the TAL BassLine 101; switched off,
+none of it changes the sound.
+
+- **FILTER FM:** the pulse, the saw, the sub oscillator or the noise
+  modulate the cutoff at audio rate, whatever their mixer sliders say.
+  **AMOUNT** sets the depth by its square, up to two octaves each way.
+- **12 dB:** the filter's output is taken after its second stage, 12 dB per
+  octave instead of 24. The resonance works as before.
+- **LFO INV:** the LFO's waveform upside down.
+- **LFO KEY TRIG:** every key restarts the LFO (not with LFO SYNC, and not
+  for the steps of a running sequence).
+
 ## Loading files of the SH-01A
 
 **LOAD FILE** in the title bar reads a patch or a pattern file of the SH-01A
@@ -138,16 +150,16 @@ service notes, schematic, ROM dump) are not part of the repository.
   [Open Music Labs wiki](https://www.openmusiclabs.com/wiki/Sh101/)): which
   sliders are linear and which have an audio taper (LFO rate, both MOD
   depths, attack, decay, release); the envelope as a 4.7 uF capacitor behind
-  1M sliders, which gives its time constants; the levels of the pulse and of
-  the sub oscillator against the saw in the mixer; the way the filter's
-  sliders are loaded by the resistors they feed.
+  1M sliders, which gives its time constants; the level of the pulse against
+  the saw in the mixer; the way the filter's sliders are loaded by the
+  resistors they feed.
 - **Measured on Softube's Model 82** (version 2.6.48, rendered offline with
   a small host): the modulation depths of VCO and VCF, the sizes of the LFO's
   square wave and random voltage against its triangle, the bender's reach
   into the VCF, the depth and the proportional knob of LFO MOD, the level of
   the noise and the narrowest pulse; the curve of the FREQ slider (3.3 Hz
   at the bottom, 182 Hz in the middle, wider than the specified 10 Hz to
-  20 kHz), the sweep of the ENV slider (8.4 octaves, in proportion), the
+  20 kHz), the sweep of the ENV slider (8.4 octaves at the top), the
   key from which KYBD counts and the taper of the portamento pot. These
   are that model's figures, not measurements of an SH-101; they replace
   guesses and, for the filter, estimates drawn from the diagram.
@@ -157,11 +169,23 @@ service notes, schematic, ROM dump) are not part of the repository.
   holds the oscillation and that the mixer overdrives, and the output level.
   The model follows these measurements in what it does, not in how the
   Model 82 does it, which is not known.
+- **Measured on the TAL BassLine 101** (version 4.1.2, the same way) as a
+  second opinion. It agrees with the specification where the Model 82 does
+  not: LFO 0.1 to 30 Hz, decay and release of some ten seconds, a longest
+  portamento of four to five seconds. Two figures were set by both models
+  together: the sub oscillator at 0.54 of the saw (the diagram had
+  suggested 0.68) and the ENV slider of the VCF, which there shows the bend
+  of a loaded slider the diagram predicts (3.2 octaves in the middle, 7.8 at
+  the top; here 8 at the top). Its filter FM is two octaves each way at the
+  top, by the square of the amount. Where the two models contradict each
+  other (the key from which KYBD counts, the bender's reach into the VCF,
+  the noise level, the overdriven mixer, the sizes of the LFO's waveforms),
+  the plugin stays with the Model 82; without an SH-101 this cannot be
+  settled.
 - **Chosen:** how firmly the filter's ceiling sets in and the trace of noise
   that starts its oscillation. Where the Model 82 differs from what the
-  diagram and the specification give (levels of pulse and sub oscillator,
-  envelope times, LFO range, the longest portamento), the plugin keeps the
-  latter.
+  diagram and the specification give (level of the pulse, envelope times,
+  LFO range, the longest portamento), the plugin keeps the latter.
 - **The ROM dump** of the processor that was available holds only the first
   176 bytes of the 2 KiB program (`0x000`-`0x0AF`); the rest reads back as
   the low byte of the address. The processor is therefore a behavioural model

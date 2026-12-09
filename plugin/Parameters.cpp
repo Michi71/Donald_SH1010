@@ -105,6 +105,16 @@ Layout createLayout() {
     slider(layout, id::atToVca, "Aftertouch to VCA", 0.0f);
     slider(layout, id::drive, "Drive", 0.0f);
     slider(layout, id::doubling, "Doubling", 0.0f);
+
+    // Beyond the SH-101, after the TAL BassLine 101.
+    button(layout, id::fmPulse, "Filter FM Pulse");
+    button(layout, id::fmSaw, "Filter FM Saw");
+    button(layout, id::fmSub, "Filter FM Sub Osc");
+    button(layout, id::fmNoise, "Filter FM Noise");
+    slider(layout, id::fmAmount, "Filter FM Amount", 0.0f);
+    button(layout, id::filter12, "12 dB Filter");
+    button(layout, id::lfoInvert, "LFO Invert");
+    button(layout, id::lfoKeyTrigger, "LFO Key Trigger");
     return layout;
 }
 
@@ -147,7 +157,11 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       lfoSync_(state.getRawParameterValue(id::lfoSync)), triggerMode_(state.getRawParameterValue(id::triggerMode)),
       velToVcf_(state.getRawParameterValue(id::velToVcf)), velToVca_(state.getRawParameterValue(id::velToVca)),
       atToVcf_(state.getRawParameterValue(id::atToVcf)), atToVca_(state.getRawParameterValue(id::atToVca)),
-      drive_(state.getRawParameterValue(id::drive)), doubling_(state.getRawParameterValue(id::doubling)) {}
+      drive_(state.getRawParameterValue(id::drive)), doubling_(state.getRawParameterValue(id::doubling)),
+      fm_{state.getRawParameterValue(id::fmPulse), state.getRawParameterValue(id::fmSaw), state.getRawParameterValue(id::fmSub),
+          state.getRawParameterValue(id::fmNoise)},
+      fmAmount_(state.getRawParameterValue(id::fmAmount)), filter12_(state.getRawParameterValue(id::filter12)),
+      lfoInvert_(state.getRawParameterValue(id::lfoInvert)), lfoKeyTrigger_(state.getRawParameterValue(id::lfoKeyTrigger)) {}
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
     using namespace sh1010;
@@ -200,6 +214,14 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.pressureToVcf = atToVcf_->load();
     panel.pressureToVca = atToVca_->load();
     panel.drive = drive_->load();
+    panel.fmPulse = fm_[0]->load() > 0.5f;
+    panel.fmSaw = fm_[1]->load() > 0.5f;
+    panel.fmSub = fm_[2]->load() > 0.5f;
+    panel.fmNoise = fm_[3]->load() > 0.5f;
+    panel.fmAmount = fmAmount_->load();
+    panel.filterTwoPole = filter12_->load() > 0.5f;
+    panel.lfoInvert = lfoInvert_->load() > 0.5f;
+    panel.lfoKeyTrigger = lfoKeyTrigger_->load() > 0.5f;
 }
 
 } // namespace sh1010plug

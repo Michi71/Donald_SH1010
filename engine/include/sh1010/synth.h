@@ -93,6 +93,12 @@ struct Panel {
     float pressureToVcf = 0.0f; // the same for the pressure on the keys (aftertouch)
     float pressureToVca = 0.0f;
     float drive = 0.0f; // overdrive after the VCA
+    // Beyond the SH-101 (after the TAL BassLine 101)
+    bool fmPulse = false, fmSaw = false, fmSub = false, fmNoise = false; // what modulates the cutoff at audio rate ...
+    float fmAmount = 0.0f;                                               // ... and how far
+    bool filterTwoPole = false; // 12 dB per octave instead of 24
+    bool lfoInvert = false;     // the LFO's waveform upside down
+    bool lfoKeyTrigger = false; // every key restarts the LFO
 };
 
 // Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
@@ -164,7 +170,7 @@ class Synth {
         modLever_ = 0.0f;
         pressureTarget_ = pressure_ = 0.0f;
         pedal_ = false;
-        lfoJump_ = false;
+        lfoJump_ = lfoRestart_ = false;
         drive_ = panel.drive;
         driveDc_ = 0.0f;
         pink_ = {};
@@ -190,6 +196,7 @@ class Synth {
     // sliders only.
     void noteOn(int note, float velocity = 1.0f) {
         applyButtons();
+        if (panel.lfoKeyTrigger && cpu_.seq() != Cpu::Seq::Play) lfoRestart_ = true;
         if (assign_ == Assign::Poly) {
             polyOn(note, velocity);
             return;
@@ -392,7 +399,7 @@ class Synth {
 
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
         vcfModOct_ = static_cast<float>(cal::loaded(cal::taperA(panel.vcfMod), cal::kVcfModLoad)) * cal::kVcfModOctaves;
-        vcfEnvOct_ = panel.vcfEnv * cal::kVcfEnvOctaves;
+        vcfEnvOct_ = static_cast<float>(cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad)) * cal::kVcfEnvOctaves;
         // The lever closes a switch in the instrument: half way counts as pushed.
         const float pushed = panel.leverSwitch ? (modLever_ >= 0.5f ? 1.0f : 0.0f) : modLever_;
         const float lever = pushed * panel.lfoMod;
@@ -470,7 +477,9 @@ class Synth {
             rise = lfoPhase_ < 0.5;
             fall = !rise;
         }
-        if (cpu_.takeClockReset() && !lfoSync_) { // the LFO starts from its head
+        const bool restart = cpu_.takeClockReset() || lfoRestart_;
+        lfoRestart_ = false;
+        if (restart && !lfoSync_) { // the LFO starts from its head
             lfoPhase_ = 0.0;
             rise = true;
             fall = false;
@@ -497,7 +506,7 @@ class Synth {
         }
 
         const float phase = static_cast<float>(lfoPhase_);
-        const float triangle = phase < 0.5f ? 4.0f * phase - 1.0f : 3.0f - 4.0f * phase;
+        float triangle = phase < 0.5f ? 4.0f * phase - 1.0f : 3.0f - 4.0f * phase;
         // The noise is made at the output's rate: every second sample of the doubled one.
         if (oversampling_ == 1 || (noiseTick_ ^= 1u) != 0) hiss_ = noise();
         const float hiss = hiss_;
@@ -509,6 +518,10 @@ class Synth {
         case LfoWave::Noise: mod = hiss; break;
         case LfoWave::Saw: mod = 2.0f * phase - 1.0f; break;
         case LfoWave::ReverseSaw: mod = 1.0f - 2.0f * phase; break;
+        }
+        if (panel.lfoInvert) {
+            mod = -mod;
+            triangle = -triangle;
         }
 
         // ---- Smoothed controls
@@ -526,6 +539,7 @@ class Synth {
         const float cutoffBase = cutoff_ + mod * vcfModOct_ + bendVcfOct_ + triangle * leverVcfOct_
                                  + pressure_ * panel.pressureToVcf * cal::kPressureVcfOctaves;
         const float pressureGain = 1.0f - panel.pressureToVca * (1.0f - pressure_);
+        const float fmOct = panel.fmAmount * panel.fmAmount * cal::kFilterFmOctaves;
         const double maxHz = std::min(0.45 * fs_, 28000.0);
         const bool lfoGate = panel.gateTrig == Cpu::GateTrig::Lfo;
         float sum = 0.0f;
@@ -565,9 +579,11 @@ class Synth {
 
             // VCF
             const float octaves = cutoffBase + env * vcfEnvOct_ + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
-                                  + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves;
+                                  + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves
+                                  + fmOct * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
+                                             + (panel.fmNoise ? hiss : 0.0f));
             const double cutoffHz = std::clamp(static_cast<double>(cal::kVcfFreqZeroHz) * std::exp2(static_cast<double>(octaves)), 2.0, maxHz);
-            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_);
+            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_, panel.filterTwoPole);
 
             // VCA
             voice.gateLevel += ((voice.gate ? 1.0f : 0.0f) - voice.gateLevel) * (voice.gate ? gateAttack_ : gateRelease_);
@@ -613,7 +629,7 @@ class Synth {
     bool pendingRise_ = false, pendingFall_ = false;
     bool clockHigh_ = false;
 
-    bool lfoSync_ = false, lfoJump_ = false;
+    bool lfoSync_ = false, lfoJump_ = false, lfoRestart_ = false;
     double lfoSyncHz_ = 2.0;
 
     float bender_ = 0.0f, modLever_ = 0.0f;

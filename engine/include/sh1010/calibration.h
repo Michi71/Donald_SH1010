@@ -70,14 +70,12 @@ inline constexpr double kReleaseSeriesOhms = 150.0;
 // The source mixer: each slider feeds the filter's summing point through its
 // own resistor, R112 820k (pulse), R111 470k (saw), R110 680k (sub) and
 // R109 150k (noise). Pulse against saw follows from these and the CEM3340's
-// output swings (supply less 1.5 V against two thirds of the supply). The
-// sub oscillator is the 4013's output, a swing of the full supply, which
-// reaches its slider through 47k (R181, R182) and so arrives at 100k/147k
-// of it. The level the noise arrives with is not known from the diagram
-// (see the Model 82 section below).
+// output swings (supply less 1.5 V against two thirds of the supply). For
+// the sub oscillator the same reasoning (the 4013's full swing, through 47k
+// into the 100k slider) gives 0.68, but both models measured put it at 0.53
+// to 0.54: see below. The level of the noise is not known from the diagram.
 inline constexpr float kPulseLevel = 0.77f;
 inline constexpr float kSawLevel = 1.0f;
-inline constexpr float kSubLevel = 0.68f;
 
 // The filter's control voltage is summed by IC18b (feedback R192 33k): FREQ
 // through R186 200k from a slider across the 15 V supply, ENV through R189
@@ -88,6 +86,7 @@ inline constexpr float kSubLevel = 0.68f;
 // x / (1 + r x (1 - x)).
 inline double loaded(double fraction, double potOverLoad) { return fraction / (1.0 + potOverLoad * fraction * (1.0 - fraction)); }
 inline constexpr double kVcfModLoad = 1.0; // 100k slider into 100k
+inline constexpr double kVcfEnvLoad = 1.0; // likewise; the TAL BassLine 101 shows this very curve
 
 // ---- Measured on Softube's Model 82 ----------------------------------------
 // What the documents do not give, taken from another model of the instrument
@@ -142,10 +141,13 @@ inline constexpr float kMinPulseWidth = 0.007f;
 inline constexpr double kVcfFreqLoad = 0.6;
 inline constexpr float kVcfFreqOctaves = 13.5f;
 inline constexpr float kVcfFreqZeroHz = 3.3f;
-// Sweep of the ENV slider of the VCF at its top, in octaves; the slider
-// works in proportion. (The diagram, by way of the attack time, had pointed
-// to 12.5 octaves, give or take two.)
-inline constexpr float kVcfEnvOctaves = 8.4f;
+// Sweep of the ENV slider of the VCF at its top, in octaves: 8.4 there, 7.8
+// in the TAL BassLine 101. (The diagram, by way of the attack time, had
+// pointed to 12.5 octaves, give or take two.)
+inline constexpr float kVcfEnvOctaves = 8.0f;
+// The sub oscillator against the saw at the top of their sliders: 0.53
+// there, 0.54 in the TAL BassLine 101.
+inline constexpr float kSubLevel = 0.54f;
 // The key at which the KYBD slider leaves the cutoff where it is, as a MIDI
 // note: two octaves below the keyboard's lowest C.
 inline constexpr int kKeyFollowZero = 36;
@@ -202,6 +204,12 @@ inline constexpr float kDriveMakeup = 1.4f;
 inline constexpr float kDoublingDelaySec = 0.018f;
 inline constexpr float kDoublingSwaySec = 0.003f;
 inline constexpr float kDoublingRateHz = 0.43f;
+
+// ---- Beyond the SH-101 (after the TAL BassLine 101) ---------------------------
+
+// Filter FM: a source of the VCO on the cutoff, in octaves each way with the
+// amount at its top; the amount works by its square. As measured there.
+inline constexpr float kFilterFmOctaves = 2.0f;
 
 // The VCA in GATE mode follows the gate through a short RC.
 inline constexpr float kGateAttackSec = 0.001f;

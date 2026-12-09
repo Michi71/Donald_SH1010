@@ -600,7 +600,7 @@ TEST_CASE("doubling: nothing at zero, a second voice in the centre, then to the 
     CHECK(rms(right) == Approx(rms(in)).epsilon(0.05));
 }
 
-TEST_CASE("the ENV slider sweeps the cutoff in proportion, and the portamento pot follows its taper", "[voice][model82]") {
+TEST_CASE("the ENV slider sweeps the cutoff as a loaded slider, and the portamento pot follows its taper", "[voice][model82]") {
     const auto oscillation = [](float env) {
         auto synth = plainSynth();
         synth.panel.sawLevel = 0.0f;
@@ -613,7 +613,7 @@ TEST_CASE("the ENV slider sweeps the cutoff in proportion, and the portamento po
     };
     const double base = oscillation(0.0f);
     CHECK(base == Approx(38.5).epsilon(0.08)); // the Model 82 at 3 of FREQ
-    CHECK(std::log2(oscillation(0.5f) / base) == Approx(0.5 * cal::kVcfEnvOctaves).margin(0.05));
+    CHECK(std::log2(oscillation(0.5f) / base) == Approx(0.4 * cal::kVcfEnvOctaves).margin(0.05)); // 3.2 octaves, as the TAL BassLine 101
     CHECK(std::log2(oscillation(1.0f) / base) == Approx(cal::kVcfEnvOctaves).margin(0.05));
 
     // Half way up the knob the glide takes 15 % of the full time: after a
@@ -662,4 +662,72 @@ TEST_CASE("the mixer overdrives the filter: the saw alone passes, the noise is l
     CHECK(level(1.0f, 0.0f) == Approx(4.0f * level(0.25f, 0.0f)).epsilon(0.05));
     CHECK(level(0.0f, 0.1f) == Approx(4.5f * level(0.1f, 0.0f)).epsilon(0.15)); // as measured on the Model 82
     CHECK(level(0.0f, 1.0f) < 6.0f * level(0.0f, 0.1f));                        // ten times the slider, far less at the output
+}
+
+// ---- After the TAL BassLine 101 -------------------------------------------
+
+TEST_CASE("filter FM: a source of the VCO moves the cutoff, by the square of the amount", "[voice][tal]") {
+    const auto spread = [](bool sub, float amount) {
+        auto synth = plainSynth();
+        synth.panel.range = Range::Feet16;
+        synth.panel.subMode = SubMode::TwoOctaves; // a slow square: 8 Hz under the key
+        synth.panel.sawLevel = 0.0f;               // the mixer is closed: the FM does not ask it
+        synth.panel.resonance = 1.0f;
+        synth.panel.cutoff = 0.6f;
+        synth.panel.fmSub = sub;
+        synth.panel.fmAmount = amount;
+        synth.noteOn(36);
+        return sway(render(synth, 4.0));
+    };
+    CHECK(spread(false, 1.0f) < 0.2);
+    CHECK(spread(true, 0.0f) < 0.2);
+    CHECK(spread(true, 0.5f) == Approx(12.0).margin(1.5));  // an octave between the two states, as measured there
+    CHECK(spread(true, 0.75f) == Approx(27.0).margin(3.0)); // 2.25 octaves
+}
+
+TEST_CASE("the 12 dB mode lets more through above the cutoff", "[voice][tal]") {
+    const auto level = [](bool twoPole) {
+        auto synth = plainSynth();
+        synth.panel.cutoff = 0.4f; // 84 Hz, the saw at 220 Hz
+        synth.panel.filterTwoPole = twoPole;
+        synth.noteOn(57);
+        render(synth, 0.3);
+        return rms(render(synth, 0.5));
+    };
+    CHECK(level(true) > 4.0f * level(false));
+
+    // The resonance still works: the filter oscillates at the same pitch.
+    auto synth = plainSynth();
+    synth.panel.sawLevel = 0.0f;
+    synth.panel.resonance = 1.0f;
+    synth.panel.cutoff = 0.6f;
+    synth.panel.filterTwoPole = true;
+    synth.noteOn(60);
+    render(synth, 2.0);
+    CHECK(frequency(render(synth, 1.0)) == Approx(433.8).epsilon(0.05));
+}
+
+TEST_CASE("the LFO can be turned upside down and restarted by every key", "[voice][tal]") {
+    const auto pitches = [](bool invert, bool keyTrigger) {
+        auto synth = plainSynth();
+        synth.panel.lfoWave = LfoWave::Square;
+        synth.panel.lfoRate = 0.3f; // 1.9 Hz: half a cycle is a good quarter of a second
+        synth.panel.vcoMod = 0.5f;
+        synth.panel.lfoInvert = invert;
+        synth.panel.lfoKeyTrigger = keyTrigger;
+        render(synth, 0.37); // the free LFO is in its second half
+        synth.noteOn(69);
+        const double first = frequency(render(synth, 0.1));
+        render(synth, 0.27); // again in a second half
+        synth.noteOff(69);
+        synth.noteOn(69);
+        const double second = frequency(render(synth, 0.1));
+        return std::pair<double, double>{first, second};
+    };
+    CHECK(pitches(false, false).first < 440.0); // the square's low half
+    CHECK(pitches(true, false).first > 440.0);
+    const auto triggered = pitches(false, true);
+    CHECK(triggered.first > 440.0); // from its head: the high half
+    CHECK(triggered.second > 440.0);
+    CHECK(pitches(true, true).second < 440.0);
 }

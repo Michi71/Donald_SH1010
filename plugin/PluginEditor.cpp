@@ -18,7 +18,7 @@ constexpr int kFader = 46;
 constexpr int kUpperBody = 214;
 constexpr int kLowerBody = 150;
 constexpr int kKeyboardHeight = 112;
-constexpr int kStripHeight = 68;
+constexpr int kStripHeight = 98;
 constexpr int kUpperY = kTitleHeight + kStripHeight;
 constexpr int kLowerY = kUpperY + kHeader + kUpperBody + 10;
 constexpr int kKeyboardY = kLowerY + kHeader + kLowerBody + 12;
@@ -301,6 +301,29 @@ void DonaldSH1010Editor::buildStrip() {
     bar("AT > VCA", 56, amounts_[3], id::atToVca, "How far aftertouch sets the level");
     bar("DRIVE", 42, amounts_[4], id::drive, "Overdrive after the VCA");
     bar("DOUBLING", 64, amounts_[5], id::doubling, "A second voice: beside the first up to 5, spread to the sides above");
+    jassert(x <= kWidth);
+
+    // ---- The third row: after the TAL BassLine 101
+    x = kMargin;
+    y += height + 4;
+    label("FILTER FM", 66);
+    static constexpr const char* fmIds[] = {id::fmPulse, id::fmSaw, id::fmSub, id::fmNoise};
+    static constexpr const char* fmNames[] = {"PULSE", "SAW", "SUB", "NOISE"};
+    static constexpr int fmWidths[] = {68, 58, 56, 68};
+    for (size_t i = 0; i < 4; ++i) {
+        fmSource_[i].setButtonText(fmNames[i]);
+        fmSource_[i].setTooltip("This source of the VCO modulates the cutoff at audio rate, whatever its mixer slider says");
+        toggle(fmSource_[i], fmIds[i], fmWidths[i]);
+    }
+    bar("AMOUNT", 54, fmAmount_, id::fmAmount, "Depth of the filter FM: two octaves each way at the top");
+    x += 10;
+    filter12_.setTooltip("The filter with 12 dB per octave instead of the SH-101's 24");
+    toggle(filter12_, id::filter12, 66);
+    x += 10;
+    lfoInvert_.setTooltip("The LFO's waveform upside down");
+    toggle(lfoInvert_, id::lfoInvert, 78);
+    lfoKeyTrigger_.setTooltip("Every key restarts the LFO");
+    toggle(lfoKeyTrigger_, id::lfoKeyTrigger, 110);
     jassert(x <= kWidth);
 }
 

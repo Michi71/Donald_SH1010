@@ -26,7 +26,9 @@ class Vcf {
     void reset() { s_[0] = s_[1] = s_[2] = s_[3] = 0.0f; }
 
     // g = tan(pi * cutoff / sampleRate); k: feedback, oscillation from 4.
-    float process(float in, float g, float k) {
+    // twoPole: the output is taken after the second stage, 12 dB per octave
+    // (not in the SH-101); the feedback still comes from the fourth.
+    float process(float in, float g, float k, bool twoPole = false) {
         const float G = g / (1.0f + g);
         const float b = 1.0f - G;
         const float G2 = G * G;
@@ -38,12 +40,14 @@ class Vcf {
         // the limited value of the output that solution gives.
         const float linear = (x - k * S) / (1.0f + k * G4);
         float u = x - k * kCeiling * saturate((G4 * linear + S) / kCeiling);
-        for (float& state : s_) {
-            const float v = (u - state) * G;
-            u = v + state;
-            state = u + v;
+        float second = 0.0f;
+        for (int stage = 0; stage < 4; ++stage) {
+            const float v = (u - s_[stage]) * G;
+            u = v + s_[stage];
+            s_[stage] = u + v;
+            if (stage == 1) second = u;
         }
-        return kCeiling * saturate(u / kCeiling);
+        return kCeiling * saturate((twoPole ? second : u) / kCeiling);
     }
 
     // The level the output cannot pass.

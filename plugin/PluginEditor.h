@@ -50,7 +50,7 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     std::unique_ptr<juce::FileChooser> patchChooser_;
 
     // The strip under the name plate: the memory and what the SH-01A adds,
-    // and below it what the Model 82 adds.
+    // below it what the Model 82 adds, and in a third row the TAL BassLine 101.
     void buildStrip();
     juce::ComboBox patchSlot_, patternSlot_, assignMode_, velocityCurve_;
     juce::TextButton writePatch_{"WRITE"}, writePattern_{"WRITE"};
@@ -60,6 +60,9 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     juce::Slider masterTune_;
     juce::ComboBox lfoSync_, triggerMode_;
     std::array<juce::Slider, 6> amounts_; // velocity and aftertouch to VCF and VCA, drive, doubling
+    std::array<juce::ToggleButton, 4> fmSource_;
+    juce::Slider fmAmount_;
+    juce::ToggleButton filter12_{"12 dB"}, lfoInvert_{"LFO INV"}, lfoKeyTrigger_{"LFO KEY TRIG"};
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments_;

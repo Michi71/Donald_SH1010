@@ -81,6 +81,15 @@ inline constexpr const char* atToVcf = "atToVcf";
 inline constexpr const char* atToVca = "atToVca";
 inline constexpr const char* drive = "drive";
 inline constexpr const char* doubling = "doubling";
+// Beyond the SH-101 (after the TAL BassLine 101)
+inline constexpr const char* fmPulse = "fmPulse";
+inline constexpr const char* fmSaw = "fmSaw";
+inline constexpr const char* fmSub = "fmSub";
+inline constexpr const char* fmNoise = "fmNoise";
+inline constexpr const char* fmAmount = "fmAmount";
+inline constexpr const char* filter12 = "filter12";
+inline constexpr const char* lfoInvert = "lfoInvert";
+inline constexpr const char* lfoKeyTrigger = "lfoKeyTrigger";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -93,6 +102,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::transpose, id::bendVco, id::bendVcf,     id::lfoMod,         id::lfoAdvanced, id::noiseVariation, id::assignMode, id::chord2,
     id::chord3,   id::chord4,   id::chordShift2, id::chordShift3,    id::chordShift4,
     id::lfoSync,  id::velToVcf, id::velToVca,    id::atToVcf,        id::atToVca,    id::drive,     id::doubling,
+    id::fmPulse,  id::fmSaw,    id::fmSub,       id::fmNoise,        id::fmAmount,   id::filter12,  id::lfoInvert,   id::lfoKeyTrigger,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -168,6 +178,11 @@ class PanelReader {
     std::atomic<float>* atToVca_;
     std::atomic<float>* drive_;
     std::atomic<float>* doubling_;
+    std::atomic<float>* fm_[4];
+    std::atomic<float>* fmAmount_;
+    std::atomic<float>* filter12_;
+    std::atomic<float>* lfoInvert_;
+    std::atomic<float>* lfoKeyTrigger_;
 };
 
 } // namespace sh1010plug
