@@ -235,9 +235,13 @@ class Synth {
 
     // EXT CLK IN: with a plug in the jack the arpeggio, the sequencer and the
     // random voltage follow the external clock and the LFO only modulates.
-    void setExternalClock(bool plugged, double stepsPerSecond) {
+    // restarts: the clock is the instrument's own (a tempo of its own, not in
+    // the SH-101) and starts anew where the LFO would: with a key in arpeggio
+    // or LFO trigger mode, and when the sequencer starts.
+    void setExternalClock(bool plugged, double stepsPerSecond, bool restarts = false) {
         extClock_ = plugged;
         extHz_ = stepsPerSecond;
+        extRestarts_ = restarts;
     }
 
     // Where the external clock stands in its cycle (0..1, high in the first
@@ -505,6 +509,12 @@ class Synth {
             clockOdd_ = true; // the step that begins now is an even one
         }
         if (extClock_) {
+            if (restart && extRestarts_) {
+                extPhase_ = -extInc_; // this very sample begins the step
+                pendingRise_ = true;
+                pendingFall_ = false;
+                clockOdd_ = true;
+            }
             const double extBefore = extPhase_;
             extPhase_ += extInc_;
             rise = pendingRise_;
@@ -668,7 +678,7 @@ class Synth {
     bool extClock_ = false;
     double extHz_ = 8.0, extPhase_ = 0.0, extInc_ = 0.0;
     bool pendingRise_ = false, pendingFall_ = false;
-    bool clockHigh_ = false, clockOdd_ = true, riseLate_ = false;
+    bool clockHigh_ = false, clockOdd_ = true, riseLate_ = false, extRestarts_ = false;
     int polyVoices_ = 4;
 
     bool lfoSync_ = false, lfoJump_ = false, lfoRestart_ = false;

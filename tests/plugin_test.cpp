@@ -59,7 +59,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 72);
+    CHECK(ids.size() == 73);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -443,4 +443,36 @@ TEST_CASE("the step editor changes the steps while the sequence runs on", "[plug
     editor.setLength(0);
     p.processBlock(buffer, midi);
     CHECK(cpu.sequenceLength() == 0);
+}
+
+TEST_CASE("the TEMPO clock steps the sequencer, whatever the LFO does", "[plugin][modern]") {
+    const auto stepsInTwoSeconds = [](int source, float tempo, float lfoRate) {
+        DonaldSH1010Processor p;
+        p.prepareToPlay(48000.0, 64);
+        juce::AudioBuffer<float> buffer(2, 64);
+        juce::MidiBuffer midi;
+        sh1010plug::StepEditor editor(p);
+        editor.setLength(4);
+        setChoice(p, sh1010plug::id::clockSource, source);
+        setChoice(p, sh1010plug::id::clockDivision, 3); // sixteenths
+        if (auto* parameter = p.apvts.getParameter(sh1010plug::id::tempo)) parameter->setValueNotifyingHost(parameter->convertTo0to1(tempo));
+        if (auto* parameter = p.apvts.getParameter(sh1010plug::id::lfoRate)) parameter->setValueNotifyingHost(lfoRate);
+        setChoice(p, sh1010plug::id::seqMode, 2);
+        int steps = 0, last = -1;
+        for (int block = 0; block < 1500; ++block) { // two seconds
+            p.processBlock(buffer, midi);
+            if (const int now = p.playPosition(); now != last) {
+                ++steps;
+                last = now;
+            }
+        }
+        return steps;
+    };
+    CHECK(std::abs(stepsInTwoSeconds(2, 150.0f, 0.2f) - 20) <= 1); // ten sixteenths a second
+    CHECK(std::abs(stepsInTwoSeconds(2, 150.0f, 0.9f) - 20) <= 1);
+    CHECK(std::abs(stepsInTwoSeconds(2, 75.0f, 0.9f) - 10) <= 1);
+    CHECK(stepsInTwoSeconds(0, 150.0f, 0.9f) > 30); // the SH-101's way: the LFO is the clock
+
+    DonaldSH1010Processor fresh; // a new instance starts with its own tempo
+    CHECK(fresh.apvts.getRawParameterValue(sh1010plug::id::clockSource)->load() == 2.0f);
 }

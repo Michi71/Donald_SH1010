@@ -74,7 +74,7 @@ Layout createLayout() {
     choice(layout, id::arpMode, "Arpeggio", {"Off", "Up", "U&D", "Down", "Random", "As Played"}, 0);
     choice(layout, id::seqMode, "Sequencer", {"Off", "Load", "Play"}, 0);
 
-    choice(layout, id::clockSource, "Clock Source", {"LFO", "Host"}, 0);
+    choice(layout, id::clockSource, "Clock Source", {"LFO", "Host", "Tempo"}, 2);
     choice(layout, id::clockDivision, "Clock Division", {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"}, 3);
 
     // Beyond the SH-101, after Roland's SH-01A.
@@ -126,6 +126,9 @@ Layout createLayout() {
     choice(layout, id::arpOctaves, "Arpeggio Octaves", {"1", "2", "3", "4"}, 0);
     slider(layout, id::shuffle, "Shuffle", 0.0f);
     slider(layout, id::gateLength, "Gate Length", 0.5f);
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{id::tempo, 1}, "Tempo", juce::NormalisableRange<float>(40.0f, 240.0f, 0.1f), 120.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(value, 1) + " BPM"; })));
     return layout;
 }
 
@@ -177,7 +180,7 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       velToEnv_(state.getRawParameterValue(id::velToEnv)), polyVoices_(state.getRawParameterValue(id::polyVoices)),
       unisonVoices_(state.getRawParameterValue(id::unisonVoices)), unisonDetune_(state.getRawParameterValue(id::unisonDetune)),
       arpOctaves_(state.getRawParameterValue(id::arpOctaves)), shuffle_(state.getRawParameterValue(id::shuffle)),
-      gateLength_(state.getRawParameterValue(id::gateLength)) {}
+      gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)) {}
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
     using namespace sh1010;

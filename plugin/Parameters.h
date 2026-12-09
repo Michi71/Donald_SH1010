@@ -100,6 +100,7 @@ inline constexpr const char* unisonDetune = "unisonDetune";
 inline constexpr const char* arpOctaves = "arpOctaves";
 inline constexpr const char* shuffle = "shuffle";
 inline constexpr const char* gateLength = "gateLength";
+inline constexpr const char* tempo = "tempo";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -133,7 +134,8 @@ class PanelReader {
   public:
     explicit PanelReader(juce::AudioProcessorValueTreeState& state);
     void read(sh1010::Panel& panel) const noexcept;
-    bool hostClock() const noexcept { return clockSource_->load() > 0.5f; }
+    int clockSource() const noexcept { return static_cast<int>(clockSource_->load() + 0.5f); } // 0 LFO, 1 host, 2 own tempo
+    double tempo() const noexcept { return static_cast<double>(tempo_->load()); }
     int clockDivision() const noexcept { return static_cast<int>(clockDivision_->load() + 0.5f); }
     int lfoSync() const noexcept { return static_cast<int>(lfoSync_->load() + 0.5f); }
     float doubling() const noexcept { return doubling_->load(); }
@@ -204,6 +206,7 @@ class PanelReader {
     std::atomic<float>* arpOctaves_;
     std::atomic<float>* shuffle_;
     std::atomic<float>* gateLength_;
+    std::atomic<float>* tempo_;
 };
 
 } // namespace sh1010plug

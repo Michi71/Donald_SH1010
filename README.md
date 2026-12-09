@@ -142,6 +142,12 @@ everything as it was.
   beside the three buttons of the panel, over one to four octaves.
 - **SHUFFLE:** every second step of arpeggio and sequencer comes late, by
   up to half a step.
+- **TEMPO:** arpeggio and sequencer run at a tempo of their own, 40 to 240
+  BPM, with the note value of **STEP** in the clock section. In the SH-101
+  the LFO is their clock, which ties the modulation to the tempo and leaves
+  only a small part of the RATE slider for usable tempos; that way is still
+  there as **SOURCE: LFO**, and **Host tempo** follows the host. A new
+  instance starts with TEMPO.
 - **GATE:** how long a sequencer step sounds: half the step at 5 as in
   the SH-101, running into the next at the top.
 

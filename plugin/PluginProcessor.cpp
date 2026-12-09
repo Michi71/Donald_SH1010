@@ -214,10 +214,14 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         }
 
     // EXT CLK IN: the tempo, divided, takes the place of the plug.
-    if (reader_.hostClock()) {
+    // Not in the SH-101: a tempo of the instrument's own, which leaves the
+    // LFO free for the modulation.
+    if (const int source = reader_.clockSource(); source == 1) {
         const double steps = sh1010plug::stepsPerBeat(reader_.clockDivision());
         synth_.setExternalClock(true, bpm / 60.0 * steps);
         if (playing) synth_.syncExternalClock(*playing * steps - std::floor(*playing * steps));
+    } else if (source == 2) {
+        synth_.setExternalClock(true, reader_.tempo() / 60.0 * sh1010plug::stepsPerBeat(reader_.clockDivision()), true);
     } else {
         synth_.setExternalClock(false, 0.0);
     }

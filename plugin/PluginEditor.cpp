@@ -133,7 +133,7 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     const int clockX = cursorX_;
     endSection(kWidth - kMargin - cursorX_ - kPad);
     const int clockWidth = sections_.back().bounds.getRight() - kPad - clockX;
-    clockSource_.addItemList({"LFO (internal)", "Host tempo"}, 1);
+    clockSource_.addItemList({"LFO (as the SH-101)", "Host tempo", "TEMPO (own)"}, 1);
     clockDivision_.addItemList({"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"}, 1);
     clockSource_.setBounds(clockX, kLowerY + kHeader + 22, clockWidth, 26);
     clockDivision_.setBounds(clockX, kLowerY + kHeader + 76, clockWidth, 26);
@@ -355,6 +355,11 @@ void DonaldSH1010Editor::buildStrip() {
     x += 6;
     bar("SHUFFLE", 58, shuffle_, id::shuffle, "Every second step of arpeggio and sequencer comes late, by up to half a step");
     bar("GATE", 38, gateLength_, id::gateLength, "How long a sequencer step sounds: half the step at 5 as in the SH-101, into the next at the top");
+    x += 6;
+    label("TEMPO", 46);
+    tempo_.setTooltip("The tempo of arpeggio and sequencer in BPM, with the clock's SOURCE on TEMPO; STEP sets the note value");
+    number(tempo_, id::tempo, 96);
+    jassert(x <= kWidth);
     jassert(x <= kWidth);
 }
 

@@ -67,7 +67,7 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     juce::ToggleButton filter12_{"12 dB"}, lfoInvert_{"LFO INV"}, lfoKeyTrigger_{"LFO KEY TRIG"}, vcoModSnap_{"MOD SNAP"}, envFull_{"ENV FULL"};
     juce::Slider velToEnv_;
     juce::ComboBox polyVoices_, unisonVoices_, arpMode_, arpOctaves_;
-    juce::Slider unisonDetune_, shuffle_, gateLength_;
+    juce::Slider unisonDetune_, shuffle_, gateLength_, tempo_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments_;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments_;
