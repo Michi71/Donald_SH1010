@@ -58,6 +58,11 @@ The panel has one control per control of the instrument. On top of that:
 - **MIDI:** pitch wheel = bender lever, modulation wheel = lever pushed away
   (LFO MOD, a switch as in the instrument), sustain pedal = the HOLD jack. Notes outside the 32 keys play
   too.
+- **KEY TRANSPOSE** need not be held, which a mouse could not do while it
+  clicks a key: a click leaves it down, the next key sets the transposition
+  (its interval to the lowest C) and lets it come up again. Its lamp blinks
+  while it waits and is lit while a transposition is set; a click on the
+  lit button returns to the key of C. While loading, each click enters one rest.
 - The sequence and the key transposition are saved with the project, as the
   battery keeps them in the instrument.
 

@@ -160,6 +160,8 @@ class LampButton final : public juce::Component {
 
     // When set, the lamp shows this instead of the parameter.
     std::function<bool()> lamp;
+    // Asked on a press before the parameter is touched: true means the press has been dealt with.
+    std::function<bool()> onPress;
 
   private:
     bool lit() const;

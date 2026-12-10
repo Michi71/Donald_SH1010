@@ -610,3 +610,38 @@ TEST_CASE("the editor's wheels reach the synth", "[plugin][modern]") {
     CHECK(play(1.0f, 0.0f) != plain); // the pitch is bent
     CHECK(play(0.0f, 1.0f) != plain); // the LFO comes in
 }
+
+TEST_CASE("KEY TRANSPOSE stays down after a click and comes up once a key has set the transposition", "[plugin][modern]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 512);
+    juce::AudioBuffer<float> buffer(2, 512);
+    const auto block = [&](int note = -1) {
+        juce::MidiBuffer midi;
+        if (note >= 0) midi.addEvent(juce::MidiMessage::noteOn(1, note, 0.8f), 0);
+        buffer.clear();
+        p.processBlock(buffer, midi);
+        return buffer.getMagnitude(0, 512);
+    };
+    auto* button = p.apvts.getParameter(sh1010plug::id::keyTranspose);
+    button->setValueNotifyingHost(1.0f); // the click
+    block();
+    block();
+    CHECK(button->getValue() > 0.5f); // it waits for its key
+    CHECK(block(64) == 0.0f);         // E above the lowest C: not played ...
+    CHECK(p.keyShift() == 4);         // ... but taken as the transposition
+    p.applyMidiControls();            // the timer
+    CHECK(button->getValue() < 0.5f);
+
+    p.clearKeyShift(); // what a click on the lit button does
+    block();
+    CHECK(p.keyShift() == 0);
+
+    // while loading it is REST: one rest to a click
+    setChoice(p, sh1010plug::id::seqMode, 1);
+    block();
+    button->setValueNotifyingHost(1.0f);
+    block();
+    p.applyMidiControls();
+    CHECK(button->getValue() < 0.5f);
+    CHECK(p.sequenceLength() == 1);
+}

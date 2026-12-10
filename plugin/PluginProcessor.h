@@ -91,6 +91,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     bool clockLamp() const noexcept { return clock_.load(std::memory_order_relaxed); }
     int sequenceLength() const noexcept { return sequenceLength_.load(std::memory_order_relaxed); }
     int keyShift() const noexcept { return keyShift_.load(std::memory_order_relaxed); }
+    void clearKeyShift() noexcept { clearKeyShift_.store(true, std::memory_order_relaxed); } // back to the key of C
 
     // The layer the editor showed last (not saved with the state).
     std::atomic<int> editorLayer{0};
@@ -153,6 +154,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     juce::AbstractFifo controlFifo_{256};
     std::array<ControlChange, 256> controls_{};
     std::atomic<int> pendingProgram_{-1};
+    // KEY TRANSPOSE stays down after a click until it has done its work: the timer lets it go then.
+    std::atomic<bool> releaseKeyTranspose_{false}, clearKeyShift_{false};
 
     std::atomic<bool> gate_{false}, clock_{false}, loadEnded_{false};
     std::atomic<int> sequenceLength_{0}, keyShift_{0}, playPosition_{-1};

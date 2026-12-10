@@ -137,8 +137,17 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     beginSection("HOLD / KEY TRANSPOSE");
     cursorX_ += (rest() - 2 * 78) / 2; // the two buttons in the middle of what is left of the row
     place(lamp(id::hold, "HOLD", LampButton::Kind::Toggle, 1, "LEGATO"), 78);
-    keyTransposeButton_ = place(lamp(id::keyTranspose, "KEY TRANSPOSE", LampButton::Kind::Momentary, 1, "REST"), 78);
-    keyTransposeButton_->lamp = [this] { return keyShift_ != 0; };
+    keyTransposeButton_ = place(lamp(id::keyTranspose, "KEY TRANSPOSE", LampButton::Kind::Toggle, 1, "REST"), 78);
+    // The lamp is lit while a transposition is set and blinks while the button waits for its key.
+    const auto waiting = [this] { return processor_.apvts.getRawParameterValue(id::keyTranspose)->load() > 0.5f; };
+    keyTransposeButton_->lamp = [this, waiting] { return waiting() ? (juce::Time::getMillisecondCounter() / 250) % 2 == 0 : keyShift_ != 0; };
+    // A click on the lit button takes the transposition away again (not while loading, where it is REST).
+    keyTransposeButton_->onPress = [this, waiting] {
+        const bool loading = juce::roundToInt(processor_.apvts.getRawParameterValue(id::seqMode)->load()) == 1;
+        if (waiting() || loading || keyShift_ == 0) return false;
+        processor_.clearKeyShift();
+        return true;
+    };
     endSection(rest());
     keyShiftArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 118).reduced(6, 4);
 
@@ -521,6 +530,7 @@ void DonaldSH1010Editor::timerCallback() {
         steps_ = steps;
         repaint(stepsArea_);
     }
+    if (keyTransposeButton_ != nullptr && processor_.apvts.getRawParameterValue(id::keyTranspose)->load() > 0.5f) keyTransposeButton_->repaint(); // it blinks
     if (keyShift != keyShift_) {
         keyShift_ = keyShift;
         repaint(keyShiftArea_);

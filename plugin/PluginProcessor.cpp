@@ -198,6 +198,9 @@ void DonaldSH1010Processor::writePattern(int index) {
 
 void DonaldSH1010Processor::applyMidiControls() {
     if (const int program = pendingProgram_.exchange(-1); program >= 0) selectPatch(program);
+    if (releaseKeyTranspose_.exchange(false))
+        if (auto* parameter = apvts.getParameter(sh1010plug::id::keyTranspose); parameter != nullptr && parameter->getValue() > 0.5f)
+            parameter->setValueNotifyingHost(0.0f);
     int start1, size1, start2, size2;
     controlFifo_.prepareToRead(controlFifo_.getNumReady(), start1, size1, start2, size2);
     const auto apply = [this](const ControlChange& change) {
@@ -240,6 +243,7 @@ void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
     const int channel = message.getChannel() - 1;
     const bool ofNote = reader_.mpe() && channel > 0;
     if (message.isNoteOn()) {
+        if (synth_.cpu().keyTransposeButton()) releaseKeyTranspose_.store(true, std::memory_order_relaxed); // this key sets the transposition
         synth_.noteOn(message.getNoteNumber(), message.getFloatVelocity(), juce::jmax(0, channel));
     } else if (message.isNoteOff()) {
         synth_.noteOff(message.getNoteNumber());
@@ -283,6 +287,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     const int numChannels = buffer.getNumChannels();
     if (numChannels == 0) return;
 
+    if (clearKeyShift_.exchange(false, std::memory_order_relaxed)) synth_.cpu().setKeyShift(0);
     if (const float bend = wheelBend.load(std::memory_order_relaxed); bend != wheelBendSent_) {
         wheelBendSent_ = bend;
         midi.addEvent(juce::MidiMessage::pitchWheel(1, juce::jlimit(0, 16383, juce::roundToInt(8192.0f + bend * 8191.0f))), 0);
@@ -356,6 +361,9 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         handleMidi(meta.getMessage());
     }
     if (numSamples > position) synth_.render(out + position, numSamples - position, side + position);
+
+    // While loading, the button is REST: it has stored its rest by now and comes up again.
+    if (synth_.cpu().keyTransposeButton() && synth_.cpu().seq() == sh1010::Cpu::Seq::Load) releaseKeyTranspose_.store(true, std::memory_order_relaxed);
 
     // Two channels: DOUBLING makes them of the one voice, the unison's width
     // lies between them, then chorus and delay. A single output gets their sum.

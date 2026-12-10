@@ -244,6 +244,7 @@ class Cpu {
     }
 
     Arp arp() const { return arp_; }
+    bool keyTransposeButton() const { return keyTransposeButton_; }
     Seq seq() const { return seq_; } // leaves Load by itself when the memory is full
     bool hold() const { return hold_; }
 

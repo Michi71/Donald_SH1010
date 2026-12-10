@@ -470,6 +470,10 @@ void LampButton::paint(juce::Graphics& g) {
 
 void LampButton::mouseDown(const juce::MouseEvent&) {
     down_ = true;
+    if (onPress && onPress()) {
+        repaint();
+        return;
+    }
     switch (kind_) {
     case Kind::Choice: attachment_.setValueAsCompleteGesture(juce::roundToInt(value_) == index_ ? 0.0f : static_cast<float>(index_)); break;
     case Kind::Toggle: attachment_.setValueAsCompleteGesture(value_ > 0.5f ? 0.0f : 1.0f); break;
