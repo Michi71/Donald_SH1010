@@ -14,3 +14,4 @@ Builds/*
 .env
 doc/
 clips/
+/video/
