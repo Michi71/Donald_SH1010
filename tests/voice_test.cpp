@@ -1069,3 +1069,59 @@ TEST_CASE("the ensemble spreads a tone over two channels and keeps its level", "
     ensemble.process(left.data(), right.data(), 96000, false);
     CHECK(left == dry);
 }
+
+TEST_CASE("a Scala text with a degree that is not a number, or beyond ten octaves, is no scale", "[voice][modern]") {
+    std::array<float, 128> offsets{};
+    offsets.fill(0.25f);
+    for (const char* text : {"x\n1\nnan\n", "x\n2\nnan.\n2/1\n", "x\n2\n1e400\n2/1\n", "x\n1\n1e300/1e-300\n", "x\n1\n1e45.\n", "x\n1\ninf.\n", "x\n2\n100.0\n2/nan\n",
+                             "x\n1\n12000.1\n"})
+        CHECK_FALSE(parseScala(text, offsets));
+    for (const float offset : offsets) CHECK(offset == 0.25f); // the table is left alone
+    REQUIRE(parseScala("three octaves to the step\n1\n8/1\n", offsets));
+    for (const float offset : offsets) CHECK(std::isfinite(offset));
+}
+
+TEST_CASE("unison voices that are switched off while they sound ring out where they were", "[voice][modern]") {
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Unison;
+    synth.panel.unisonVoices = 8;
+    synth.panel.unisonWidth = 1.0f;
+    synth.panel.release = 0.8f;
+    std::vector<float> out(4800), side(4800);
+    synth.render(out.data(), 480, side.data());
+    synth.noteOn(57);
+    synth.render(out.data(), 4800, side.data());
+    const auto peak = [](const std::vector<float>& signal) {
+        float most = 0.0f;
+        for (const float value : signal) most = std::max(most, std::abs(value));
+        return most;
+    };
+    CHECK(peak(side) < peak(out));
+    synth.panel.unisonVoices = 2; // six voices fall silent in their own time
+    synth.render(out.data(), 4800, side.data());
+    // No voice lies further out than a channel: what is between the channels stays below their sum. It was three times as much.
+    CHECK(peak(side) < peak(out));
+}
+
+TEST_CASE("the delay reaches a long time it is set to, to the sample", "[voice][modern]") {
+    const double fs = 48000.0;
+    Delay delay;
+    delay.prepare(fs);
+    std::vector<float> left(4800), right(4800);
+    delay.process(left.data(), right.data(), 4800, 0.5, 0.0f, 1.0f);
+    for (int block = 0; block < 40; ++block) { // four seconds for the time to glide to its new place
+        std::fill(left.begin(), left.end(), 0.0f);
+        std::fill(right.begin(), right.end(), 0.0f);
+        delay.process(left.data(), right.data(), 4800, 1.9, 0.0f, 1.0f);
+    }
+    std::vector<float> probe(static_cast<size_t>(2.5 * fs)), other(probe.size());
+    probe[0] = 1.0f;
+    delay.process(probe.data(), other.data(), static_cast<int>(probe.size()), 1.9, 0.0f, 1.0f);
+    double weighted = 0.0, sum = 0.0;
+    for (size_t i = 1; i < probe.size(); ++i) {
+        weighted += static_cast<double>(i) * std::abs(probe[i]);
+        sum += std::abs(probe[i]);
+    }
+    REQUIRE(sum > 0.5);
+    CHECK(std::abs(weighted / sum - 1.9 * fs) < 0.5); // a float stopped 15 samples short
+}

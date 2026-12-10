@@ -46,9 +46,11 @@ inline bool parseScala(const std::string& text, std::array<float, 128>& offsets)
             const size_t slash = token.find('/');
             const double numerator = std::strtod(token.substr(0, slash).c_str(), &end);
             const double denominator = slash == std::string::npos ? 1.0 : std::strtod(token.substr(slash + 1).c_str(), nullptr);
-            if (numerator <= 0.0 || denominator <= 0.0) return false;
+            if (!(numerator > 0.0) || !(denominator > 0.0)) return false; // not a number fails here as well
             value = 1200.0 * std::log2(numerator / denominator);
         }
+        // "nan", "inf" and "1e400" are numbers to strtod: a degree lies within ten octaves or the text is no scale.
+        if (!std::isfinite(value) || std::abs(value) > 12000.0) return false;
         cents.push_back(value);
     }
     const double period = cents.back();

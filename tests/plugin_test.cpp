@@ -645,3 +645,86 @@ TEST_CASE("KEY TRANSPOSE stays down after a click and comes up once a key has se
     CHECK(button->getValue() < 0.5f);
     CHECK(p.sequenceLength() == 1);
 }
+
+TEST_CASE("an edit of the steps leaves the key transposition alone", "[plugin][modern]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 256);
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer none;
+    auto* button = p.apvts.getParameter(sh1010plug::id::keyTranspose);
+    button->setValueNotifyingHost(1.0f);
+    p.processBlock(buffer, none);
+    tapKey(p, 65); // F above the lowest C
+    button->setValueNotifyingHost(0.0f);
+    p.processBlock(buffer, none);
+    REQUIRE(p.keyShift() == 5);
+
+    // What the step editor does: it still holds the sequence as it was before the keys set the transposition.
+    DonaldSH1010Processor::Sequence edited;
+    edited.length = 2;
+    edited.steps[0].note = 60;
+    edited.steps[1].note = 62;
+    edited.keyShift = 0;
+    p.editSequence(edited);
+    p.processBlock(buffer, none);
+    CHECK(p.sequenceLength() == 2);
+    CHECK(p.keyShift() == 5);
+
+    // A pattern or a state brings its own transposition, also when an edit follows before the next block.
+    edited.keyShift = -3;
+    p.setSequence(edited);
+    edited.keyShift = 0;
+    p.editSequence(edited);
+    p.processBlock(buffer, none);
+    CHECK(p.keyShift() == -3);
+}
+
+TEST_CASE("a state with values that are not numbers leaves the panel and the sound whole", "[plugin][state]") {
+    juce::MemoryBlock saved;
+    {
+        DonaldSH1010Processor a;
+        a.getStateInformation(saved);
+    }
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    REQUIRE(xml != nullptr);
+    auto* memory = xml->getChildByName("Memory");
+    REQUIRE(memory != nullptr);
+    juce::StringArray bad;
+    for (int i = 0; i < 200; ++i) bad.add(i % 2 == 0 ? "nan" : "inf");
+    memory->setAttribute("patch5", bad.joinIntoString(" "));
+    int spoiled = 0;
+    for (auto* child : xml->getChildIterator())
+        if (child->hasAttribute("id") && child->hasAttribute("value")) {
+            child->setAttribute("value", spoiled % 2 == 0 ? "nan" : "-inf");
+            ++spoiled;
+        }
+    REQUIRE(spoiled > 20);
+    juce::MemoryBlock broken;
+    juce::AudioProcessor::copyXmlToBinary(*xml, broken);
+
+    DonaldSH1010Processor b;
+    b.prepareToPlay(48000.0, 512);
+    b.setStateInformation(broken.getData(), static_cast<int>(broken.getSize()));
+    const auto whole = [&] {
+        for (auto* parameter : b.getParameters())
+            if (!std::isfinite(parameter->getValue())) return false;
+        return true;
+    };
+    CHECK(whole());
+    b.selectPatch(5);
+    CHECK(whole());
+    juce::AudioBuffer<float> buffer(2, 512);
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOn(1, 57, 0.8f), 0);
+    float peak = 0.0f;
+    bool finite = true;
+    for (int block = 0; block < 20; ++block) {
+        buffer.clear();
+        b.processBlock(buffer, midi);
+        midi.clear();
+        for (int i = 0; i < 512; ++i) finite = finite && std::isfinite(buffer.getSample(0, i)) && std::isfinite(buffer.getSample(1, i));
+        peak = std::max(peak, buffer.getMagnitude(0, 512));
+    }
+    CHECK(finite);
+    CHECK(peak > 0.01f);
+}

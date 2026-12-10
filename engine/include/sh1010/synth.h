@@ -516,15 +516,18 @@ class Synth {
                 on = static_cast<int>(i) < count;
                 const float place = count == 4 ? cal::kUnisonCents[i & 3] / cal::kUnisonCents[3]
                                                : 2.0f * static_cast<float>(i) / static_cast<float>(count - 1) - 1.0f;
-                detune = on ? place * panel.unisonDetune * 2.0f * cal::kUnisonCents[3] * 0.01f : 0.0f;
-                voice.pan = (i & 1) != 0 ? -place : place; // neighbours in pitch on opposite sides
+                detune = place * panel.unisonDetune * 2.0f * cal::kUnisonCents[3] * 0.01f;
+                if (on) voice.pan = (i & 1) != 0 ? -place : place; // neighbours in pitch on opposite sides
             } else if (assign_ == Assign::Chord && i > 0 && i < 4) {
                 on = panel.chordOn[i - 1];
                 detune = static_cast<float>(panel.chordShift[i - 1]);
             }
             voice.target = cpu_.note();
-            voice.detune = detune;
-            if (assign_ != Assign::Unison) voice.pan = 0.0f;
+            // A voice that is off may still ring out: it keeps its pitch and its side until it is used again.
+            if (on) {
+                voice.detune = detune;
+                if (assign_ != Assign::Unison) voice.pan = 0.0f;
+            }
             voice.channel = lastChannel_;
             voice.glide = cpu_.glide();
             voice.velocity = static_cast<float>(cpu_.velocity()) * (1.0f / 127.0f);

@@ -139,6 +139,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     Sequence pendingSequence_;        // what setStateInformation brought
     bool sequencePending_ = false;    // both guarded by sequenceLock_
     bool pendingKeepsPosition_ = false;
+    bool pendingSetsKeyShift_ = false; // an edit of the steps leaves the transposition alone
 
     float wheelBendSent_ = 0.0f, wheelModSent_ = 0.0f; // audio thread
     mutable juce::CriticalSection memoryLock_; // the two memories

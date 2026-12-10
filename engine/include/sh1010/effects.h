@@ -212,7 +212,7 @@ class Delay {
     void reset() {
         for (auto& line : lines_) std::fill(line.begin(), line.end(), 0.0f);
         write_ = 0;
-        time_ = -1.0f;
+        time_ = -1.0;
         mix_ = 0.0f;
         low_[0] = low_[1] = 0.0f;
     }
@@ -220,19 +220,20 @@ class Delay {
     // seconds: the delay time; feedback 0..1 (kept below the howl); mix 0..1.
     void process(float* left, float* right, int numSamples, double seconds, float feedback, float mix) {
         if (mix <= 0.0f && mix_ < 1.0e-4f) {
-            if (time_ >= 0.0f) reset();
+            if (time_ >= 0.0) reset();
             return;
         }
-        const auto target = static_cast<float>(std::clamp(seconds, 0.001, kMaxSeconds - 0.01) * fs_);
-        if (time_ < 0.0f) time_ = target;
+        const double target = std::clamp(seconds, 0.001, kMaxSeconds - 0.01) * fs_;
+        if (time_ < 0.0) time_ = target;
         const float back = 0.9f * std::clamp(feedback, 0.0f, 1.0f);
         float* io[2] = {left, right};
         for (int i = 0; i < numSamples; ++i) {
-            time_ += (target - time_) * glide_;
+            // In double: a float stops short of a long time, and has too few steps left for the part between two samples.
+            time_ += (target - time_) * static_cast<double>(glide_);
             mix_ += (mix - mix_) * glide_;
-            const float position = static_cast<float>(write_) - time_;
-            const float floor = std::floor(position);
-            const float part = position - floor;
+            const double position = static_cast<double>(write_) - time_;
+            const double floor = std::floor(position);
+            const auto part = static_cast<float>(position - floor);
             const auto index = static_cast<size_t>(static_cast<long>(floor)) & mask_;
             for (size_t c = 0; c < 2; ++c) {
                 auto& line = lines_[c];
@@ -249,7 +250,8 @@ class Delay {
     double fs_ = 44100.0;
     std::vector<float> lines_[2];
     size_t mask_ = 0, write_ = 0;
-    float glide_ = 0.0f, damp_ = 0.0f, time_ = -1.0f, mix_ = 0.0f;
+    float glide_ = 0.0f, damp_ = 0.0f, mix_ = 0.0f;
+    double time_ = -1.0; // in samples; negative: not set yet
     float low_[2] = {0.0f, 0.0f};
 };
 

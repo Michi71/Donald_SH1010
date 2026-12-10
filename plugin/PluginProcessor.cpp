@@ -4,6 +4,7 @@
 
 #include "FactoryPresets.h"
 
+#include <cmath>
 #include <cstring>
 
 #include <sh1010/scala.h>
@@ -130,6 +131,7 @@ void DonaldSH1010Processor::setSequence(const Sequence& sequence) {
     pendingSequence_ = sequence;
     sequencePending_ = true;
     pendingKeepsPosition_ = false;
+    pendingSetsKeyShift_ = true;
 }
 
 bool DonaldSH1010Processor::loadTuning(const juce::String& scalaText, const juce::String& name) {
@@ -169,7 +171,11 @@ DonaldSH1010Processor::Sequence DonaldSH1010Processor::sequence() {
 void DonaldSH1010Processor::editSequence(const Sequence& sequence) {
     const juce::SpinLock::ScopedLockType lock(sequenceLock_);
     pendingKeepsPosition_ = !sequencePending_ || pendingKeepsPosition_; // a pattern still waiting starts from its head
+    // The steps only: the transposition is the one of a pattern still waiting, or stays as the keys set it.
+    const int keyShift = pendingSequence_.keyShift;
+    pendingSetsKeyShift_ = sequencePending_ && pendingSetsKeyShift_;
     pendingSequence_ = sequence;
+    pendingSequence_.keyShift = keyShift;
     sequencePending_ = true;
 }
 
@@ -305,7 +311,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
                 synth_.cpu().editSequence(pendingSequence_.steps.data(), pendingSequence_.length);
             else
                 synth_.cpu().setSequence(pendingSequence_.steps.data(), pendingSequence_.length);
-            synth_.cpu().setKeyShift(pendingSequence_.keyShift);
+            if (pendingSetsKeyShift_) synth_.cpu().setKeyShift(pendingSequence_.keyShift);
             sequencePending_ = false;
         }
         if (lock.isLocked() && tuningPending_ != 0) {
@@ -509,7 +515,8 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
             const auto values = juce::StringArray::fromTokens(memory.getProperty("patch" + juce::String(slot)).toString(), " ", "");
             auto& patch = patches_[static_cast<size_t>(slot)];
             patch = defaults; // what an older state does not know stays at its default
-            for (size_t i = 0; i < patch.size() && static_cast<int>(i) < values.size(); ++i) patch[i] = values[static_cast<int>(i)].getFloatValue();
+            for (size_t i = 0; i < patch.size() && static_cast<int>(i) < values.size(); ++i)
+                if (const float value = values[static_cast<int>(i)].getFloatValue(); std::isfinite(value)) patch[i] = value; // "nan" is a number to the parser
             patterns_[static_cast<size_t>(slot)] = decodeSteps(memory.getProperty("pattern" + juce::String(slot)).toString());
             patchNames_[static_cast<size_t>(slot)] = memory.getProperty("name" + juce::String(slot)).toString();
             // A state from before the factory patches: a slot never written to gets its factory patch.
@@ -532,6 +539,9 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     if (version < 2)
         for (auto child : state)
             if (child.getProperty("id").toString() == sh1010plug::id::vcoRange) child.setProperty("value", static_cast<int>(child.getProperty("value")) + 2, nullptr);
+    // A value that is not a number would go through the parameter into the filter: such a parameter takes its default.
+    for (auto child : state)
+        if (child.hasProperty("value") && !std::isfinite(static_cast<double>(child.getProperty("value")))) child.removeProperty("value", nullptr);
     if (const auto tuning = state.getProperty("tuning").toString(); tuning.isEmpty() || !loadTuning(tuning, state.getProperty("tuningName").toString()))
         clearTuning();
     apvts.replaceState(state);
