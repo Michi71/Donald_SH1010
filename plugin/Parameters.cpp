@@ -156,6 +156,35 @@ Layout createLayout() {
     slider(layout, id::reverbDecay, "Reverb Decay", 0.5f);
     slider(layout, id::reverbDamp, "Reverb Damp", 0.4f);
     slider(layout, id::reverbMix, "Reverb Mix", 0.0f);
+
+    // A value either way of nothing, shown in percent.
+    const auto bipolar = [&layout](const char* paramId, const char* name) {
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{paramId, 1}, name, juce::NormalisableRange<float>(-1.0f, 1.0f), 0.0f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(juce::roundToInt(value * 100.0f)); })));
+    };
+    slider(layout, id::vco2Level, "VCO 2 Level", 0.0f);
+    choice(layout, id::vco2Wave, "VCO 2 Waveform", {"Saw", "Square", "Sine"}, 0);
+    layout.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{id::vco2Interval, 1}, "VCO 2 Interval", -24, 24, 0));
+    bipolar(id::vco2Fine, "VCO 2 Fine");
+    button(layout, id::vco2Sync, "VCO 2 Sync");
+    slider(layout, id::ringLevel, "Ring Modulator Level", 0.0f);
+    slider(layout, id::env3Attack, "Envelope 3 Attack", 0.0f);
+    slider(layout, id::env3Decay, "Envelope 3 Decay", 0.5f);
+    slider(layout, id::env3Sustain, "Envelope 3 Sustain", 0.0f);
+    slider(layout, id::env3Release, "Envelope 3 Release", 0.3f);
+    static constexpr const char* rows[4][3] = {{id::mod1Source, id::mod1Dest, id::mod1Amount}, {id::mod2Source, id::mod2Dest, id::mod2Amount},
+                                               {id::mod3Source, id::mod3Dest, id::mod3Amount}, {id::mod4Source, id::mod4Dest, id::mod4Amount}};
+    for (int row = 0; row < 4; ++row) {
+        const auto name = "Matrix " + juce::String(row + 1);
+        layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{rows[row][0], 1}, name + " Source",
+                                                                juce::StringArray{"Off", "Envelope 3", "Envelope", "LFO", "LFO 2", "Velocity", "Aftertouch", "Mod Wheel", "Key"}, 0));
+        layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{rows[row][1], 1}, name + " Destination",
+                                                                juce::StringArray{"Pitch", "VCO 2 Pitch", "Pulse Width", "VCO 2 Level", "Cutoff", "Filter FM", "Level"}, 0));
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{rows[row][2], 1}, name + " Amount", juce::NormalisableRange<float>(-1.0f, 1.0f), 0.0f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(juce::roundToInt(value * 100.0f)); })));
+    }
     return layout;
 }
 
@@ -214,6 +243,10 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
                                             id::modFx,     id::modFxRate,    id::modFxDepth,  id::modFxFeedback, id::reverbDecay,   id::reverbDamp,
                                             id::reverbMix};
     for (size_t i = 0; i < 25; ++i) more_[i] = state.getRawParameterValue(ids[i]);
+    static constexpr const char* oscIds[22] = {id::vco2Level,  id::vco2Wave,   id::vco2Interval, id::vco2Fine,   id::vco2Sync,   id::ringLevel,  id::env3Attack, id::env3Decay,
+                                               id::env3Sustain, id::env3Release, id::mod1Source,   id::mod1Dest,   id::mod1Amount, id::mod2Source, id::mod2Dest,   id::mod2Amount,
+                                               id::mod3Source,  id::mod3Dest,    id::mod3Amount,   id::mod4Source, id::mod4Dest,   id::mod4Amount};
+    for (size_t i = 0; i < 22; ++i) osc_[i] = state.getRawParameterValue(oscIds[i]);
 }
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
@@ -297,6 +330,21 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.highPass = more_[10]->load();
     panel.unisonWidth = more_[11]->load();
     panel.mpe = more_[17]->load() > 0.5f;
+    panel.vco2Level = osc_[0]->load();
+    panel.vco2Wave = static_cast<sh1010::Vco2Wave>(juce::jlimit(0, 2, index(osc_[1])));
+    panel.vco2Interval = juce::roundToInt(osc_[2]->load());
+    panel.vco2Fine = osc_[3]->load();
+    panel.vco2Sync = osc_[4]->load() > 0.5f;
+    panel.ringLevel = osc_[5]->load();
+    panel.env3Attack = osc_[6]->load();
+    panel.env3Decay = osc_[7]->load();
+    panel.env3Sustain = osc_[8]->load();
+    panel.env3Release = osc_[9]->load();
+    for (size_t row = 0; row < 4; ++row) {
+        panel.matrix[row].source = static_cast<sh1010::ModSource>(juce::jlimit(0, 8, index(osc_[10 + 3 * row])));
+        panel.matrix[row].dest = static_cast<sh1010::ModDest>(juce::jlimit(0, 6, index(osc_[11 + 3 * row])));
+        panel.matrix[row].amount = osc_[12 + 3 * row]->load();
+    }
 }
 
 } // namespace sh1010plug

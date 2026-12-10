@@ -85,7 +85,7 @@ without building.
 The panel shows the SH-101's sections and controllers. Underneath, a row
 of buttons brings up one layer at a time: **KEYBOARD**, **SEQUENCER**
 (clock and step editor), **VOICE**, **DYNAMICS**, **MODULATION**,
-**FILTER** and **EFFECTS**. The layers hold everything that goes beyond
+**FILTER**, **EFFECTS**, **VCO 2 / ENV 3** and **MATRIX**. The layers hold everything that goes beyond
 the SH-101, with the same faders, knobs, slide switches and lamp buttons
 as the panel; the memory, the tuning and the file import sit in the title
 bar. The controls named below are spread over the layers by what they act
@@ -197,6 +197,19 @@ it is heard until it is switched in or turned up.
 - **UNI WIDTH:** the unison's voices spread between left and right. The
   overdrive works on the sum of the voices, so the width closes as DRIVE
   comes up.
+- **VCO 2:** a second oscillator on a layer of its own: a sawtooth, a
+  square or a sine, up to two octaves either way of the first (INTERVAL in
+  semitones, FINE a semitone each way), with its level in the source mixer.
+  With SYNC it starts its period anew whenever the first one does, so that
+  its pitch shapes the sound instead of the note. RING is the product of the
+  first oscillator's sawtooth and the second oscillator. At no level and no
+  RING the oscillator rests and the sound is as without it.
+- **ENVELOPE 3** and the **MATRIX:** four rows, each from a source (the third
+  envelope, the envelope, the LFOs, velocity, aftertouch, the modulation
+  wheel, the key) to a destination (pitch, VCO 2's pitch, pulse width, VCO
+  2's level, cutoff, filter FM, level), with an amount either way. At full
+  amount a source at 1 moves the pitch by two octaves and the cutoff by
+  five. The third envelope runs only for the matrix.
 - **PHASER / FLANGER:** one of the two, before the chorus. The phaser is
   six all-pass stages swept between 200 Hz and 4 kHz, the flanger a delay
   swept between half a millisecond and seven; RATE runs from 0.05 to 8 Hz,

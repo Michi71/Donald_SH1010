@@ -22,7 +22,7 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     void paint(juce::Graphics&) override;
     void resized() override {}
 
-    static constexpr int kLayers = 7;
+    static constexpr int kLayers = 9;
     void showLayer(int index);
 
   private:

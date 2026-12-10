@@ -34,6 +34,9 @@ enum class Assign : uint8_t { Mono, Unison, Poly, Chord };
 enum class VelocityCurve : uint8_t { Fixed, Light, Medium, Heavy };
 enum class PwmMode : uint8_t { Env, Manual, Lfo };
 enum class VcaMode : uint8_t { Env, Gate };
+// Not in the SH-101: what a row of the modulation matrix takes, and where it sends it.
+enum class ModSource : uint8_t { Off, Env3, Env, Lfo, Lfo2, Velocity, Pressure, ModWheel, Key };
+enum class ModDest : uint8_t { Pitch, Vco2Pitch, PulseWidth, Vco2Level, Cutoff, FilterFm, Level };
 
 // Every control of the front panel. Sliders and knobs are 0..1 as they stand.
 struct Panel {
@@ -119,6 +122,20 @@ struct Panel {
     bool mpe = false;         // bend, pressure and timbre arrive per note, by its MIDI channel
     bool envFull = false;       // the ENV slider of the VCF over the filter's whole range
     float velToEnv = 0.0f;      // how far the key velocity deepens the filter's envelope
+    // Beyond the SH-101: a second oscillator, a third envelope and a matrix that sends modulation about.
+    float vco2Level = 0.0f; // in the source mixer; at nothing, and with no ring modulation, the oscillator rests
+    Vco2Wave vco2Wave = Vco2Wave::Saw;
+    int vco2Interval = 0;    // semitones from the first oscillator, -24..24
+    float vco2Fine = 0.0f;   // -1..1, a semitone each way
+    bool vco2Sync = false;   // it starts anew with every period of the first
+    float ringLevel = 0.0f;  // the product of the two oscillators, in the source mixer
+    float env3Attack = 0.0f, env3Decay = 0.5f, env3Sustain = 0.0f, env3Release = 0.3f;
+    struct ModRow {
+        ModSource source = ModSource::Off;
+        ModDest dest = ModDest::Pitch;
+        float amount = 0.0f; // -1..1
+    };
+    std::array<ModRow, 4> matrix{};
 };
 
 // Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
@@ -202,7 +219,7 @@ class Synth {
         resonance_ = resonanceTarget_;
         width_ = widthTarget_;
         volume_ = volumeTarget_;
-        for (size_t i = 0; i < 4; ++i) level_[i] = levelTarget_[i];
+        for (size_t i = 0; i < level_.size(); ++i) level_[i] = levelTarget_[i];
     }
 
     Cpu& cpu() { return cpu_; }
@@ -350,6 +367,8 @@ class Synth {
         Vcf vcf;
         Envelope env;
         Envelope env2; // the filter's own, when it is switched in
+        Vco2 vco2;
+        Envelope env3; // for the matrix
         double glideCv = cal::kLowestC; // the keyboard CV after the portamento, as a note number
         double target = cal::kLowestC;
         float dc = 0.0f;
@@ -448,6 +467,15 @@ class Synth {
             voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
             voice.env2.set(panel.filterAttack, panel.filterDecay, panel.filterSustain, panel.filterRelease, fs_);
         }
+        // The matrix: only rows that do something count, and the third envelope runs only if one of them asks for it.
+        matrixOn_ = env3On_ = false;
+        for (const auto& row : panel.matrix)
+            if (row.source != ModSource::Off && std::abs(row.amount) > 1.0e-3f) {
+                matrixOn_ = true;
+                env3On_ = env3On_ || row.source == ModSource::Env3;
+            }
+        if (env3On_)
+            for (auto& voice : voices_) voice.env3.set(panel.env3Attack, panel.env3Decay, panel.env3Sustain, panel.env3Release, fs_);
         lfo2Inc_ = (cal::kLfoMinHz + (cal::kLfoMaxHz - cal::kLfoMinHz) * cal::taperA(panel.lfo2Rate)) / fs_;
         highPassCoef_ = panel.highPass > 0.0f ? coefficient(1.0 / (2.0 * kPi * 20.0 * std::exp2(7.0 * static_cast<double>(panel.highPass)))) : 0.0f;
         // The overdrive works on the sum of the voices: with it the width closes.
@@ -462,6 +490,9 @@ class Synth {
         levelTarget_[1] = panel.sawLevel * cal::kSawLevel * cal::kMixerGain;
         levelTarget_[2] = panel.subLevel * cal::kSubLevel * cal::kMixerGain;
         levelTarget_[3] = panel.noiseLevel * cal::kNoiseLevel * cal::kMixerGain;
+        levelTarget_[4] = panel.vco2Level * cal::kSawLevel * cal::kMixerGain;
+        levelTarget_[5] = panel.ringLevel * cal::kSawLevel * cal::kMixerGain;
+        vco2Semis_ = static_cast<float>(std::clamp(panel.vco2Interval, -24, 24)) + std::clamp(panel.vco2Fine, -1.0f, 1.0f);
 
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
         if (panel.vcoModSnap) vcoModSemis_ = std::round(vcoModSemis_);
@@ -638,7 +669,7 @@ class Synth {
         volume_ += (volumeTarget_ - volume_) * smooth_;
         pressure_ += (pressureTarget_ - pressure_) * smooth_;
         drive_ += (panel.drive - drive_) * smooth_;
-        for (size_t i = 0; i < 4; ++i) level_[i] += (levelTarget_[i] - level_[i]) * smooth_;
+        for (size_t i = 0; i < level_.size(); ++i) level_[i] += (levelTarget_[i] - level_[i]) * smooth_;
 
         // ---- The second LFO (not in the SH-101)
         lfo2Phase_ += lfo2Inc_;
@@ -681,6 +712,7 @@ class Synth {
                 voice.retrigger = false;
                 voice.env.retrigger();
                 voice.env2.retrigger();
+                voice.env3.retrigger();
             }
             const bool gated = lfoGate ? (voice.gate && clockHigh_) : voice.gate;
             const float env = voice.env.process(gated);
@@ -691,26 +723,55 @@ class Synth {
             voice.pressure += ((mpe ? channelPressure_[voice.channel] : pressure_) - voice.pressure) * smooth_;
             voice.timbre += ((mpe ? channelTimbre_[voice.channel] : 0.0f) - voice.timbre) * smooth_;
 
+            // The matrix: what each row's source gives, times its amount, summed by where it goes.
+            std::array<float, 7> to{};
+            if (matrixOn_) {
+                const float env3 = env3On_ ? voice.env3.process(gated) : 0.0f;
+                for (const auto& row : panel.matrix) {
+                    float from = 0.0f;
+                    switch (row.source) {
+                    case ModSource::Off: break;
+                    case ModSource::Env3: from = env3; break;
+                    case ModSource::Env: from = env; break;
+                    case ModSource::Lfo: from = mod; break;
+                    case ModSource::Lfo2: from = mod2; break;
+                    case ModSource::Velocity: from = voice.velocity; break;
+                    case ModSource::Pressure: from = voice.pressure; break;
+                    case ModSource::ModWheel: from = modLever_; break;
+                    case ModSource::Key: from = (cv - static_cast<float>(cal::kLowestC)) * (1.0f / 24.0f); break; // 1 at two octaves up
+                    }
+                    to[std::min<size_t>(static_cast<size_t>(row.dest), to.size() - 1)] += from * row.amount;
+                }
+            }
+            const float toPitch = to[static_cast<size_t>(ModDest::Pitch)] * kMatrixSemis;
+
             // VCO
-            const double semis = static_cast<double>(cv + shift + voice.detune + voice.bend + (tuned_ ? tuningAt(cv) : 0.0f));
+            const double semis = static_cast<double>(cv + shift + voice.detune + voice.bend + (tuned_ ? tuningAt(cv) : 0.0f) + toPitch);
             const double hz = a4Hz_ * std::exp2((semis - 69.0) / 12.0);
             float depth = width_;
             if (panel.pwmMode == PwmMode::Lfo) depth *= 0.5f + 0.5f * triangle;
             if (panel.pwmMode == PwmMode::Env) depth *= env;
-            depth = std::clamp(depth + 0.5f * mod2 * panel.lfo2Pw, 0.0f, 1.0f);
+            depth = std::clamp(depth + 0.5f * mod2 * panel.lfo2Pw + to[static_cast<size_t>(ModDest::PulseWidth)], 0.0f, 1.0f);
             const float width = 0.5f - (0.5f - cal::kMinPulseWidth) * depth;
             const Vco::Out vco = voice.vco.process(hz / fs_, width, panel.subMode);
 
             // Source mixer, AC coupled
             float mix = vco.pulse * level_[0] + vco.saw * level_[1] + vco.sub * level_[2] + hiss * (level_[3] + cal::kFilterHiss);
+            // The second oscillator, and the product of the two. It rests while nothing of it is heard.
+            const float level2 = std::max(0.0f, level_[4] + to[static_cast<size_t>(ModDest::Vco2Level)] * cal::kSawLevel * cal::kMixerGain);
+            if (level2 > 1.0e-6f || level_[5] > 1.0e-6f) {
+                const double semis2 = semis + static_cast<double>(vco2Semis_ + to[static_cast<size_t>(ModDest::Vco2Pitch)] * kMatrixSemis);
+                const float second = voice.vco2.process(a4Hz_ * std::exp2((semis2 - 69.0) / 12.0) / fs_, panel.vco2Wave, panel.vco2Sync && voice.vco.wrapped(), voice.vco.sinceWrap());
+                mix += second * level2 + vco.saw * second * level_[5];
+            }
             voice.dc += (mix - voice.dc) * dcCoef_;
             mix -= voice.dc;
 
             // VCF
             const float octaves = cutoffBase + voice.pressure * panel.pressureToVcf * cal::kPressureVcfOctaves + voice.timbre * cal::kMpeTimbreOctaves
                                   + filterEnv * (vcfEnvOct_ + voice.velocity * panel.velToEnv * cal::kVelocityEnvOctaves) + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
-                                  + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves
-                                  + fmOct * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
+                                  + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves + to[static_cast<size_t>(ModDest::Cutoff)] * kMatrixOctaves
+                                  + std::max(0.0f, fmOct + to[static_cast<size_t>(ModDest::FilterFm)] * cal::kFilterFmOctaves) * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
                                              + (panel.fmNoise ? hiss : 0.0f));
             const double cutoffHz = std::clamp(static_cast<double>(cal::kVcfFreqZeroHz) * std::exp2(static_cast<double>(octaves)), 2.0, maxHz);
             const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_, panel.filterTwoPole);
@@ -718,7 +779,8 @@ class Synth {
             // VCA
             voice.gateLevel += ((voice.gate ? 1.0f : 0.0f) - voice.gateLevel) * (voice.gate ? gateAttack_ : gateRelease_);
             const float amp = panel.vcaMode == VcaMode::Env ? env : voice.gateLevel;
-            const float sounding = filtered * amp * velocityGain(voice.velocity) * (1.0f - panel.pressureToVca * (1.0f - voice.pressure));
+            float sounding = filtered * amp * velocityGain(voice.velocity) * (1.0f - panel.pressureToVca * (1.0f - voice.pressure));
+            if (matrixOn_) sounding *= std::clamp(1.0f + to[static_cast<size_t>(ModDest::Level)], 0.0f, 2.0f);
             sum += sounding;
             side += sounding * voice.pan;
         }
@@ -809,7 +871,11 @@ class Synth {
     float resonanceTarget_ = 0.0f, resonance_ = 0.0f;
     float widthTarget_ = 0.0f, width_ = 0.0f;
     float volumeTarget_ = 0.0f, volume_ = 0.0f;
-    std::array<float, 4> levelTarget_{}, level_{};
+    std::array<float, 6> levelTarget_{}, level_{}; // pulse, saw, sub, noise, the second oscillator, the ring modulator
+    float vco2Semis_ = 0.0f;
+    bool matrixOn_ = false, env3On_ = false;
+    // What a row of the matrix moves at full amount with a source at 1: two octaves of pitch, five of the cutoff.
+    static constexpr float kMatrixSemis = 24.0f, kMatrixOctaves = 5.0f;
 
     std::array<float, 3> pink_{};
     float hiss_ = 0.0f;

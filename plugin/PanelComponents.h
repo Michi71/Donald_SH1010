@@ -131,6 +131,27 @@ class NumberBox final : public juce::Component {
     juce::AudioProcessorValueTreeState::SliderAttachment attachment_;
 };
 
+// Menus one above the other, each for a parameter with many choices and with its caption over it.
+class ChoiceStack final : public juce::Component {
+  public:
+    struct Entry {
+        const char* paramId;
+        juce::String caption;
+    };
+    ChoiceStack(juce::AudioProcessorValueTreeState& state, std::initializer_list<Entry> entries);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+
+  private:
+    struct Item {
+        juce::ComboBox box;
+        juce::String caption;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
+    };
+    juce::Rectangle<int> slot(size_t index) const; // caption and menu of that item
+    std::vector<std::unique_ptr<Item>> items_;
+};
+
 // A slide switch with two to four positions, the first at the top.
 class SlideSwitch final : public juce::Component {
   public:

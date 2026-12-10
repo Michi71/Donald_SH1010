@@ -35,7 +35,7 @@ constexpr int kZoneHeight = 280;                  // the keyboard alone: about a
 constexpr int kLayerHeight = kHeader + kLowerBody; // a layer is a row like the controllers', with the keys below it
 constexpr int kHeight = kLayerY + kZoneHeight + kMargin;
 
-constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMICS", "MODULATION", "FILTER", "EFFECTS"};
+constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMICS", "MODULATION", "FILTER", "EFFECTS", "VCO 2 / ENV 3", "MATRIX"};
 
 template <typename Sections>
 void drawSections(juce::Graphics& g, const Sections& sections) {
@@ -424,6 +424,36 @@ void DonaldSH1010Editor::buildLayers() {
     place(knob(id::reverbDamp, "DAMP"), kKnob);
     place(knob(id::reverbMix, "MIX"), kKnob);
     endSection(rest());
+
+    // ---- 7: the second oscillator and the envelope of the matrix
+    beginRow(layers_[7], layers_[7].sections, 0, kLowerBody);
+    beginSection("VCO 2");
+    place(slide(id::vco2Wave, "WAVE", {"SAW", "SQUARE", "SINE"}), 84);
+    place(knob(id::vco2Interval, "INTERVAL", true), kKnob);
+    place(knob(id::vco2Fine, "FINE", true), kKnob);
+    place(toggle(id::vco2Sync, "SYNC"), kButton);
+    endSection();
+    beginSection("SOURCE MIXER");
+    place(fader(id::vco2Level, "VCO 2"), kFader + 10);
+    place(fader(id::ringLevel, "RING"), kFader + 10);
+    endSection();
+    beginSection("ENVELOPE 3");
+    place(fader(id::env3Attack, "A"), kFader);
+    place(fader(id::env3Decay, "D"), kFader);
+    place(fader(id::env3Sustain, "S"), kFader);
+    place(fader(id::env3Release, "R"), kFader);
+    endSection(rest());
+
+    // ---- 8: four rows from a source to a destination
+    beginRow(layers_[8], layers_[8].sections, 0, kLowerBody);
+    static constexpr const char* rows[4][3] = {{id::mod1Source, id::mod1Dest, id::mod1Amount}, {id::mod2Source, id::mod2Dest, id::mod2Amount},
+                                               {id::mod3Source, id::mod3Dest, id::mod3Amount}, {id::mod4Source, id::mod4Dest, id::mod4Amount}};
+    for (int row = 0; row < 4; ++row) {
+        beginSection("ROW " + juce::String(row + 1));
+        place(std::make_unique<ChoiceStack>(state, std::initializer_list<ChoiceStack::Entry>{{rows[row][0], "SOURCE"}, {rows[row][1], "DESTINATION"}}), 150);
+        place(knob(rows[row][2], "AMOUNT", true), kKnob);
+        if (row == 3) endSection(rest()); else endSection();
+    }
 }
 
 void DonaldSH1010Editor::fillPatchList() {

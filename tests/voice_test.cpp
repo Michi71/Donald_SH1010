@@ -14,6 +14,7 @@
 #include <sh1010/scala.h>
 
 #include <clocale>
+#include <functional>
 #include <sh1010/synth.h>
 
 using namespace sh1010;
@@ -1244,4 +1245,120 @@ TEST_CASE("the reverb rings on for its decay time and passes the signal untouche
         CHECK(tail(0.0f, 1.0) < 1.0e-4f);            // a third of a second: long gone
         CHECK(20.0f * std::log10(tail(1.0f, 2.6) / tail(1.0f, 0.2)) == Approx(-12.0f).margin(4.0f)); // twelve seconds: a fifth of the way
     }
+}
+
+TEST_CASE("the second oscillator rests until it is asked for, and sounds at its interval", "[voice][modern]") {
+    const auto play = [](const std::function<void(Panel&)>& set) {
+        auto synth = plainSynth();
+        set(synth.panel);
+        render(synth, 0.01);
+        synth.noteOn(57); // 220 Hz
+        return render(synth, 0.5);
+    };
+    const auto plain = play([](Panel&) {});
+    // Everything about it set, but neither its level nor the ring modulator's: not a sample changes.
+    CHECK(play([](Panel& panel) {
+              panel.vco2Interval = 7;
+              panel.vco2Fine = 0.3f;
+              panel.vco2Sync = true;
+              panel.vco2Wave = Vco2Wave::Square;
+          }) == plain);
+
+    const auto alone = [&](int interval, float fine, Vco2Wave wave) {
+        return play([=](Panel& panel) {
+            panel.sawLevel = 0.0f;
+            panel.vco2Level = 1.0f;
+            panel.vco2Interval = interval;
+            panel.vco2Fine = fine;
+            panel.vco2Wave = wave;
+        });
+    };
+    for (const auto wave : {Vco2Wave::Saw, Vco2Wave::Square, Vco2Wave::Sine}) {
+        INFO("wave " << static_cast<int>(wave));
+        CHECK(frequency(alone(0, 0.0f, wave)) == Approx(220.0).epsilon(0.002));
+        CHECK(frequency(alone(12, 0.0f, wave)) == Approx(440.0).epsilon(0.002));
+        CHECK(frequency(alone(-12, 1.0f, wave)) == Approx(110.0 * std::pow(2.0, 1.0 / 12.0)).epsilon(0.002));
+    }
+    CHECK(rms(alone(0, 0.0f, Vco2Wave::Saw)) == Approx(rms(plain)).epsilon(0.05)); // as loud as the first one's sawtooth
+
+    // The ring modulator: sawtooth times a sine an octave up, with nothing of either alone.
+    const auto ring = play([](Panel& panel) {
+        panel.sawLevel = 0.0f;
+        panel.ringLevel = 1.0f;
+        panel.vco2Interval = 12;
+        panel.vco2Wave = Vco2Wave::Sine;
+    });
+    CHECK(rms(ring) > 0.2f * rms(plain));
+    CHECK(peak(ring) < 1.5f * peak(plain));
+}
+
+TEST_CASE("in sync the second oscillator repeats with the first, and its steps are rounded", "[voice][modern]") {
+    // The first at 200 samples a period, the second one and a half times as fast.
+    const auto run = [](bool sync, Vco2Wave wave) {
+        Vco first;
+        Vco2 second;
+        std::vector<float> out;
+        for (int i = 0; i < 4000; ++i) {
+            first.process(1.0 / 200.0, 0.5f, SubMode::OneOctave);
+            out.push_back(second.process(1.5 / 200.0, wave, sync && first.wrapped(), first.sinceWrap()));
+        }
+        return out;
+    };
+    const auto apart = [](const std::vector<float>& out) { // from the same place a period of the first later
+        float most = 0.0f;
+        for (size_t i = 1000; i + 200 < out.size(); ++i) most = std::max(most, std::abs(out[i] - out[i + 200]));
+        return most;
+    };
+    for (const auto wave : {Vco2Wave::Saw, Vco2Wave::Square, Vco2Wave::Sine}) {
+        INFO("wave " << static_cast<int>(wave));
+        CHECK(apart(run(true, wave)) < 1.0e-6f);
+        CHECK(apart(run(false, wave)) > 0.5f);
+        CHECK(peak(run(true, wave)) < 1.2f);
+    }
+    // A step that falls between two samples is spread over both: no sample-to-sample jump of the full height.
+    const auto saw = run(true, Vco2Wave::Saw);
+    float jump = 0.0f;
+    for (size_t i = 1; i < saw.size(); ++i) jump = std::max(jump, std::abs(saw[i] - saw[i - 1]));
+    CHECK(jump < 1.7f); // the sawtooth falls by 2
+}
+
+TEST_CASE("a row of the matrix moves what it is sent to, and none changes nothing", "[voice][modern]") {
+    const auto play = [](const std::function<void(Panel&)>& set) {
+        auto synth = plainSynth();
+        synth.panel.env3Sustain = 1.0f; // the third envelope: up at once and held
+        set(synth.panel);
+        render(synth, 0.01);
+        synth.noteOn(57);
+        return render(synth, 0.5);
+    };
+    const auto row = [](ModSource source, ModDest dest, float amount) {
+        return [=](Panel& panel) { panel.matrix[2] = {source, dest, amount}; };
+    };
+    const auto plain = play([](Panel&) {});
+    CHECK(play(row(ModSource::Env3, ModDest::Pitch, 0.0f)) == plain);
+    CHECK(play(row(ModSource::Off, ModDest::Pitch, 1.0f)) == plain);
+
+    CHECK(frequency(play(row(ModSource::Env3, ModDest::Pitch, 0.5f))) == Approx(440.0).epsilon(0.002));  // half of two octaves up
+    CHECK(frequency(play(row(ModSource::Env3, ModDest::Pitch, -0.5f))) == Approx(110.0).epsilon(0.002));
+    CHECK(frequency(play(row(ModSource::Key, ModDest::Pitch, 0.5f))) == Approx(220.0 * std::pow(2.0, -3.0 / 24.0)).epsilon(0.002)); // A3 lies 3 keys below C4
+    CHECK(rms(play(row(ModSource::Env3, ModDest::Level, -1.0f))) < 0.02f * rms(plain)); // but for the moment the envelope takes to rise
+    CHECK(rms(play(row(ModSource::Env3, ModDest::Level, 1.0f))) == Approx(2.0f * rms(plain)).epsilon(0.02));
+    CHECK(rms(play(row(ModSource::Env3, ModDest::Cutoff, -1.0f))) < 0.9f * rms(plain)); // five octaves down from the top: the sawtooth loses its highs
+    CHECK(play(row(ModSource::Lfo2, ModDest::PulseWidth, 1.0f)) == plain); // no pulse in the mixer: nothing to hear of its width
+    CHECK(rms(play(row(ModSource::Env3, ModDest::Vco2Level, 1.0f))) > 1.2f * rms(plain)); // brings the second oscillator in
+    const auto fm = play([&](Panel& panel) {
+        panel.fmSaw = true;
+        panel.cutoff = 0.5f;
+        row(ModSource::Env3, ModDest::FilterFm, 1.0f)(panel);
+    });
+    CHECK(fm != play([](Panel& panel) {
+        panel.fmSaw = true;
+        panel.cutoff = 0.5f;
+    }));
+    // The second oscillator's pitch alone: in sync a sweep of its colour, the pitch stays.
+    CHECK(frequency(play([&](Panel& panel) {
+              panel.sawLevel = 0.0f;
+              panel.vco2Level = 1.0f;
+              row(ModSource::Env3, ModDest::Vco2Pitch, 0.5f)(panel);
+          })) == Approx(440.0).epsilon(0.002));
 }

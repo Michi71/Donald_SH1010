@@ -61,7 +61,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 98);
+    CHECK(ids.size() == 120);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -918,4 +918,41 @@ TEST_CASE("a patch is renamed, saved as a file, loaded into another slot and set
     b.restoreFactoryPatches();
     CHECK(b.getProgramName(20) == "3-5 " + juce::String(sh1010plug::factoryPresets()[20].name));
     CHECK(b.getProgramName(40) == "6-1");
+}
+
+TEST_CASE("the second oscillator and the matrix reach the engine and are kept with a patch", "[plugin][modern]") {
+    DonaldSH1010Processor p;
+    p.apvts.getParameter(sh1010plug::id::vco2Level)->setValueNotifyingHost(0.8f);
+    setChoice(p, sh1010plug::id::vco2Wave, 2);
+    auto* interval = p.apvts.getParameter(sh1010plug::id::vco2Interval);
+    interval->setValueNotifyingHost(interval->convertTo0to1(-7.0f));
+    auto* fine = p.apvts.getParameter(sh1010plug::id::vco2Fine);
+    fine->setValueNotifyingHost(fine->convertTo0to1(-0.25f));
+    p.apvts.getParameter(sh1010plug::id::vco2Sync)->setValueNotifyingHost(1.0f);
+    setChoice(p, sh1010plug::id::mod3Source, 8);
+    setChoice(p, sh1010plug::id::mod3Dest, 6);
+    auto* amount = p.apvts.getParameter(sh1010plug::id::mod3Amount);
+    amount->setValueNotifyingHost(amount->convertTo0to1(-0.5f));
+    p.apvts.getParameter(sh1010plug::id::env3Sustain)->setValueNotifyingHost(0.7f);
+
+    const auto check = [&] {
+        sh1010::Panel panel;
+        sh1010plug::PanelReader(p.apvts).read(panel);
+        CHECK(panel.vco2Level == Catch::Approx(0.8f));
+        CHECK(panel.vco2Wave == sh1010::Vco2Wave::Sine);
+        CHECK(panel.vco2Interval == -7);
+        CHECK(panel.vco2Fine == Catch::Approx(-0.25f).margin(1.0e-5));
+        CHECK(panel.vco2Sync);
+        CHECK(panel.env3Sustain == Catch::Approx(0.7f));
+        CHECK(panel.matrix[2].source == sh1010::ModSource::Key);
+        CHECK(panel.matrix[2].dest == sh1010::ModDest::Level);
+        CHECK(panel.matrix[2].amount == Catch::Approx(-0.5f).margin(1.0e-5));
+        CHECK(panel.matrix[0].source == sh1010::ModSource::Off);
+    };
+    check();
+    p.writePatch(30);
+    p.selectPatch(0);
+    CHECK(p.apvts.getRawParameterValue(sh1010plug::id::vco2Level)->load() == 0.0f);
+    p.selectPatch(30);
+    check();
 }

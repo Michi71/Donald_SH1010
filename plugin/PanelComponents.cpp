@@ -294,6 +294,35 @@ NumberBox::NumberBox(juce::AudioProcessorValueTreeState& state, const char* para
     addAndMakeVisible(slider_);
 }
 
+ChoiceStack::ChoiceStack(juce::AudioProcessorValueTreeState& state, std::initializer_list<Entry> entries) {
+    for (const auto& entry : entries) {
+        auto item = std::make_unique<Item>();
+        item->caption = entry.caption;
+        if (const auto* parameter = dynamic_cast<juce::AudioParameterChoice*>(state.getParameter(entry.paramId)))
+            for (int i = 0; i < parameter->choices.size(); ++i) item->box.addItem(parameter->choices[i].toUpperCase(), i + 1);
+        item->attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, entry.paramId, item->box);
+        addAndMakeVisible(item->box);
+        items_.push_back(std::move(item));
+    }
+}
+
+juce::Rectangle<int> ChoiceStack::slot(size_t index) const {
+    constexpr int kSlot = 44, kGap = 12; // a caption of 16 over a menu of 26
+    const int count = static_cast<int>(items_.size());
+    const int top = (getHeight() - count * kSlot - (count - 1) * kGap) / 2;
+    return {0, top + static_cast<int>(index) * (kSlot + kGap), getWidth(), kSlot};
+}
+
+void ChoiceStack::resized() {
+    for (size_t i = 0; i < items_.size(); ++i) items_[i]->box.setBounds(slot(i).removeFromBottom(26));
+}
+
+void ChoiceStack::paint(juce::Graphics& g) {
+    g.setColour(colour::ink);
+    g.setFont(panelFont(11.5f, true));
+    for (size_t i = 0; i < items_.size(); ++i) g.drawText(items_[i]->caption, slot(i).removeFromTop(16), juce::Justification::centredLeft);
+}
+
 void NumberBox::resized() {
     auto area = getLocalBounds();
     area.removeFromBottom(static_cast<int>(kCaptionHeight) + 12);
