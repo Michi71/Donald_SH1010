@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Michi71
 #
-# Donald SH-1010 -- Pamplejuce layout, as in Donald D500 and Kong M100: JUCE,
+# Donald SH1010 -- Pamplejuce layout, as in Donald D500 and Kong M100: JUCE,
 # the Pamplejuce cmake helpers (sudara/cmake-includes) and
 # clap-juce-extensions are git submodules; the engine is its own library in
 # engine/, the plugin code lives in plugin/, the tests in tests/.
@@ -23,7 +23,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(JUCEDefaults)
 
 set(PROJECT_NAME "DonaldSH1010")
-set(PRODUCT_NAME "Donald SH-1010")
+set(PRODUCT_NAME "Donald SH1010")
 set(COMPANY_NAME "Michi71")
 set(BUNDLE_ID "de.michi71.donaldsh1010")
 set(FORMATS AU VST3)
@@ -105,7 +105,7 @@ target_compile_definitions(SharedCode
     JUCE_VST3_CAN_REPLACE_VST2=0
     CMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
     VERSION="${CURRENT_VERSION}"
-    PRODUCT_NAME_WITHOUT_VERSION="Donald SH-1010")
+    PRODUCT_NAME_WITHOUT_VERSION="Donald SH1010")
 if(SH1010_SKIN)
   target_compile_definitions(SharedCode INTERFACE SH1010_HAS_SKIN=1)
   target_link_libraries(SharedCode INTERFACE DonaldSH1010Skin)

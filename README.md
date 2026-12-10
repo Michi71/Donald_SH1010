@@ -1,4 +1,4 @@
-# Donald SH-1010
+# Donald SH1010
 
 A monophonic bass and lead synthesizer as a plugin and standalone app,
 modelled on a well-known 32-key analogue monosynth of 1982: one VCO with a sub
@@ -6,9 +6,9 @@ oscillator and noise, a four-pole low-pass filter, one envelope, one LFO that
 doubles as the clock, an arpeggio and a 100-step sequencer. Built with JUCE on
 the Pamplejuce layout; VST3, AU (macOS), CLAP and Standalone.
 
-Donald SH-1010 is an independent project. It is not affiliated with or
+Donald SH1010 is an independent project. It is not affiliated with or
 endorsed by Roland Corporation; "SH-101" is mentioned only to describe the
-inspiration. "Donald SH-1010" is a working title.
+inspiration. "Donald SH1010" is a working title.
 
 ## Repository layout
 

@@ -18,7 +18,7 @@ BOX, RADIUS = (100, 100, 924, 924), 186
 TOP, BOTTOM = (38, 40, 46), (20, 21, 25)
 RED, AMBER, PAPER, GREY = (255, 84, 56), (255, 176, 72), (236, 234, 228), (150, 152, 150)
 STROKE = 30
-TEXT, TEXT_SIZE, TEXT_Y = "SH-1010", 190, 668
+TEXT, TEXT_SIZE, TEXT_Y = "SH1010", 200, 672
 
 # The wave: two teeth of a sawtooth, then two periods of a square.
 LEFT, RIGHT, HIGH, LOW = 212, 812, 300, 500

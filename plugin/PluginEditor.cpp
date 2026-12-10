@@ -597,7 +597,7 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.fillRect(kMargin, 14, 6, 20);
     g.setColour(colour::ink);
     g.setFont(panelFont(22.0f, true));
-    g.drawText("DONALD SH-1010", kMargin + 14, 10, 230, 28, juce::Justification::centredLeft);
+    g.drawText("DONALD SH1010", kMargin + 14, 10, 230, 28, juce::Justification::centredLeft);
     g.setFont(panelFont(11.5f, true));
     for (const auto& [area, text] : titleLabels_) g.drawText(text, area, juce::Justification::centredLeft);
 

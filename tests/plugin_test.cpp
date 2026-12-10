@@ -40,7 +40,7 @@ void tapKey(DonaldSH1010Processor& p, int note) {
 
 TEST_CASE("processor reports its name and stereo output", "[plugin]") {
     DonaldSH1010Processor p;
-    CHECK(p.getName() == juce::String("Donald SH-1010"));
+    CHECK(p.getName() == juce::String("Donald SH1010"));
     CHECK(p.getTotalNumOutputChannels() == 2);
     CHECK(p.acceptsMidi());
 }
