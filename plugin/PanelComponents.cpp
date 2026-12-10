@@ -334,7 +334,16 @@ void SlideSwitch::paint(juce::Graphics& g) {
         g.drawText(positions_[i], juce::Rectangle<float>(slot.getRight() + 5.0f, y - 8.0f, static_cast<float>(getWidth()) - slot.getRight() - 5.0f, 16.0f),
                    juce::Justification::centredLeft, false);
     }
-    drawCaption(g, caption_, getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 12));
+    // The caption stands under the switch and its legends, not under the middle of the room they were given.
+    const auto font = panelFont(11.5f, true);
+    float widest = 0.0f;
+    for (const auto& position : positions_) widest = juce::jmax(widest, juce::GlyphArrangement::getStringWidth(panelFont(11.0f, true), position));
+    const float middle = 0.5f * (slot.getX() + slot.getRight() + 5.0f + widest);
+    const float width = juce::GlyphArrangement::getStringWidth(font, caption_) + 2.0f;
+    auto area = getLocalBounds().removeFromBottom(static_cast<int>(kCaptionHeight) + 12);
+    if (!caption_.containsChar('\n') && width <= static_cast<float>(getWidth()))
+        area = area.withX(juce::roundToInt(juce::jlimit(0.0f, static_cast<float>(getWidth()) - width, middle - 0.5f * width))).withWidth(juce::roundToInt(width));
+    drawCaption(g, caption_, area);
 }
 
 void SlideSwitch::pick(float y) {
