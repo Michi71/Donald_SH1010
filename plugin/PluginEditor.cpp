@@ -35,7 +35,7 @@ constexpr int kZoneHeight = 280;                  // the keyboard alone: about a
 constexpr int kLayerHeight = kHeader + kLowerBody; // a layer is a row like the controllers', with the keys below it
 constexpr int kHeight = kLayerY + kZoneHeight + kMargin;
 
-constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMICS", "MODULATION", "FILTER", "EFFECTS", "VCO 2 / ENV 3", "MATRIX"};
+constexpr const char* kLayerNames[] = {"KEYBOARD", "SEQUENCER", "VOICE", "DYNAMICS", "MODULATION", "FILTER", "EFFECTS", "VCO 2 / WAVE", "MATRIX"};
 
 template <typename Sections>
 void drawSections(juce::Graphics& g, const Sections& sections) {
@@ -381,7 +381,8 @@ void DonaldSH1010Editor::buildLayers() {
     place(toggle(id::fmNoise, "NOISE"), kButton);
     place(fader(id::fmAmount, "AMOUNT"), kFader + 8);
     endSection();
-    beginSection("SLOPE");
+    beginSection("TYPE / SLOPE");
+    place(slide(id::filterType, "TYPE", {"LOW", "BAND", "HIGH", "NOTCH"}), 84);
     place(toggle(id::filter12, "12 dB"), kButton);
     endSection();
     beginSection("HIGH PASS");
@@ -436,12 +437,12 @@ void DonaldSH1010Editor::buildLayers() {
     beginSection("SOURCE MIXER");
     place(fader(id::vco2Level, "VCO 2"), kFader + 10);
     place(fader(id::ringLevel, "RING"), kFader + 10);
+    place(fader(id::waveLevel, "WAVE"), kFader + 10);
     endSection();
-    beginSection("ENVELOPE 3");
-    place(fader(id::env3Attack, "A"), kFader);
-    place(fader(id::env3Decay, "D"), kFader);
-    place(fader(id::env3Sustain, "S"), kFader);
-    place(fader(id::env3Release, "R"), kFader);
+    beginSection("WAVE OSCILLATOR");
+    place(slide(id::waveSet, "SET", {"HARMONIC", "FORMANT", "HOLLOW", "DIGITAL"}), 100);
+    place(knob(id::wavePosition, "POSITION"), kKnob);
+    place(knob(id::waveOctave, "OCTAVE", true), kKnob);
     endSection(rest());
 
     // ---- 8: four rows from a source to a destination
@@ -452,8 +453,14 @@ void DonaldSH1010Editor::buildLayers() {
         beginSection("ROW " + juce::String(row + 1));
         place(std::make_unique<ChoiceStack>(state, std::initializer_list<ChoiceStack::Entry>{{rows[row][0], "SOURCE"}, {rows[row][1], "DESTINATION"}}), 150);
         place(knob(rows[row][2], "AMOUNT", true), kKnob);
-        if (row == 3) endSection(rest()); else endSection();
+        endSection();
     }
+    beginSection("ENVELOPE 3");
+    place(fader(id::env3Attack, "A"), kFader);
+    place(fader(id::env3Decay, "D"), kFader);
+    place(fader(id::env3Sustain, "S"), kFader);
+    place(fader(id::env3Release, "R"), kFader);
+    endSection(rest());
 }
 
 void DonaldSH1010Editor::fillPatchList() {

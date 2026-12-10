@@ -151,6 +151,12 @@ inline constexpr const char* mod3Amount = "mod3Amount";
 inline constexpr const char* mod4Source = "mod4Source";
 inline constexpr const char* mod4Dest = "mod4Dest";
 inline constexpr const char* mod4Amount = "mod4Amount";
+// Not in the SH-101: an oscillator that reads tables, and more outputs of the filter
+inline constexpr const char* waveLevel = "waveLevel";
+inline constexpr const char* waveSet = "waveSet";
+inline constexpr const char* wavePosition = "wavePosition";
+inline constexpr const char* waveOctave = "waveOctave";
+inline constexpr const char* filterType = "filterType";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -174,6 +180,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::env3Attack, id::env3Decay, id::env3Sustain, id::env3Release,
     id::mod1Source, id::mod1Dest, id::mod1Amount, id::mod2Source, id::mod2Dest, id::mod2Amount,
     id::mod3Source, id::mod3Dest, id::mod3Amount, id::mod4Source, id::mod4Dest, id::mod4Amount,
+    id::waveLevel, id::waveSet, id::wavePosition, id::waveOctave, id::filterType,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -279,7 +286,7 @@ class PanelReader {
     std::atomic<float>* gateLength_;
     std::atomic<float>* tempo_;
     std::atomic<float>* more_[25]; // filterEnv ... reverbMix, in the order of their ids
-    std::atomic<float>* osc_[22];  // vco2Level ... mod4Amount, likewise
+    std::atomic<float>* osc_[27];  // vco2Level ... filterType, likewise
 };
 
 } // namespace sh1010plug

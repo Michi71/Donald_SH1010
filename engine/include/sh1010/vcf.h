@@ -18,8 +18,14 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 
 namespace sh1010 {
+
+// Not in the SH-101: what is taken from the four stages. The low pass is the
+// instrument's; the others mix the input with the first two stages, which
+// gives 12 dB per octave on each side.
+enum class FilterType : uint8_t { LowPass, BandPass, HighPass, Notch };
 
 class Vcf {
   public:
@@ -28,7 +34,7 @@ class Vcf {
     // g = tan(pi * cutoff / sampleRate); k: feedback, oscillation from 4.
     // twoPole: the output is taken after the second stage, 12 dB per octave
     // (not in the SH-101); the feedback still comes from the fourth.
-    float process(float in, float g, float k, bool twoPole = false) {
+    float process(float in, float g, float k, bool twoPole = false, FilterType type = FilterType::LowPass) {
         const float G = g / (1.0f + g);
         const float b = 1.0f - G;
         const float G2 = G * G;
@@ -40,12 +46,18 @@ class Vcf {
         // the limited value of the output that solution gives.
         const float linear = (x - k * S) / (1.0f + k * G4);
         float u = x - k * kCeiling * saturate((G4 * linear + S) / kCeiling);
-        float second = 0.0f;
+        const float driven = u; // what goes into the first stage
+        float first = 0.0f, second = 0.0f;
         for (int stage = 0; stage < 4; ++stage) {
             const float v = (u - s_[stage]) * G;
             u = v + s_[stage];
             s_[stage] = u + v;
+            if (stage == 0) first = u;
             if (stage == 1) second = u;
+        }
+        if (type != FilterType::LowPass) {
+            const float mixed = type == FilterType::BandPass ? 2.0f * (first - second) : (type == FilterType::HighPass ? driven - 2.0f * first + second : driven - 2.0f * first + 2.0f * second);
+            return 2.0f * kCeiling * saturate(mixed / (2.0f * kCeiling));
         }
         // At the cutoff the second stage stands at twice the fourth: its
         // ceiling is twice as high, so that the oscillation keeps that ratio.

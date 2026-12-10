@@ -1362,3 +1362,140 @@ TEST_CASE("a row of the matrix moves what it is sent to, and none changes nothin
               row(ModSource::Env3, ModDest::Vco2Pitch, 0.5f)(panel);
           })) == Approx(440.0).epsilon(0.002));
 }
+
+TEST_CASE("the wave oscillator rests at no level, keeps its pitch and folds nothing back", "[voice][modern]") {
+    const auto play = [](int note, const std::function<void(Panel&)>& set) {
+        auto synth = plainSynth();
+        set(synth.panel);
+        render(synth, 0.01);
+        synth.noteOn(note);
+        return render(synth, 0.5);
+    };
+    const auto plain = play(57, [](Panel&) {});
+    CHECK(play(57, [](Panel& panel) {
+              panel.waveSet = WaveSet::Digital;
+              panel.wavePosition = 0.7f;
+              panel.waveOctave = 2;
+              panel.matrix[0] = {ModSource::Lfo, ModDest::WavePosition, 1.0f};
+          }) == plain);
+
+    const auto alone = [&](WaveSet set, float position, int octave) {
+        return play(57, [=](Panel& panel) {
+            panel.sawLevel = 0.0f;
+            panel.waveLevel = 1.0f;
+            panel.waveSet = set;
+            panel.wavePosition = position;
+            panel.waveOctave = octave;
+        });
+    };
+    for (const auto set : {WaveSet::Harmonic, WaveSet::Formant, WaveSet::Hollow, WaveSet::Digital})
+        for (const float position : {0.0f, 0.5f, 1.0f}) {
+            INFO("set " << static_cast<int>(set) << " at " << position);
+            const auto out = alone(set, position, 0);
+            CHECK(rms(out) > 0.3f * rms(plain));
+            CHECK(rms(out) < 1.5f * rms(plain));
+            CHECK(peak(out) < 2.0f * peak(plain));
+        }
+    // The first waveform of the first set is all but a sine: its pitch can be counted.
+    CHECK(frequency(alone(WaveSet::Harmonic, 0.0f, 0)) == Approx(220.0).epsilon(0.002));
+    CHECK(frequency(alone(WaveSet::Harmonic, 0.0f, 1)) == Approx(440.0).epsilon(0.002));
+    CHECK(frequency(alone(WaveSet::Harmonic, 0.0f, -2)) == Approx(55.0).epsilon(0.002));
+    CHECK(alone(WaveSet::Harmonic, 0.0f, 0) != alone(WaveSet::Harmonic, 1.0f, 0)); // the position is heard
+    {   // and a row of the matrix moves it as the knob does
+        const auto moved = play(57, [](Panel& panel) {
+            panel.sawLevel = 0.0f;
+            panel.waveLevel = 1.0f;
+            panel.env3Sustain = 1.0f;
+            panel.matrix[0] = {ModSource::Env3, ModDest::WavePosition, 1.0f};
+        });
+        CHECK(rms(moved) == Approx(rms(alone(WaveSet::Harmonic, 1.0f, 0))).epsilon(0.05));
+    }
+
+    // The oscillator by itself, with the richest waveform and high up: a period of 37.3 samples.
+    // Whatever is not a harmonic of it would be folded back; the tables leave nothing of that kind.
+    WaveOscillator wave;
+    const double increment = 1.0 / 37.3;
+    const int length = 37300; // a thousand periods exactly
+    std::vector<double> out;
+    for (int i = 0; i < length; ++i) out.push_back(wave.process(increment, WaveSet::Harmonic, 1.0f));
+    double total = 0.0, harmonic = 0.0;
+    for (const double v : out) total += v * v;
+    for (int n = 1; n * increment < 0.5; ++n) {
+        double re = 0.0, im = 0.0;
+        for (int i = 0; i < length; ++i) {
+            const double angle = 6.283185307179586 * n * increment * i;
+            re += out[static_cast<size_t>(i)] * std::cos(angle);
+            im += out[static_cast<size_t>(i)] * std::sin(angle);
+        }
+        harmonic += 2.0 * (re * re + im * im) / length;
+    }
+    CHECK(total > 100.0);
+    CHECK((total - harmonic) / total < 1.0e-4); // 40 dB below the sound and less
+}
+
+TEST_CASE("the filter's other outputs pass what their names say", "[filter][modern]") {
+    // A sine through the filter at 1 kHz, without resonance: the level that comes out.
+    const auto level = [](FilterType type, double hz) {
+        Vcf vcf;
+        const float g = static_cast<float>(std::tan(3.141592653589793 * 1000.0 / 96000.0));
+        double sum = 0.0;
+        for (int i = 0; i < 96000; ++i) {
+            const float out = vcf.process(0.1f * static_cast<float>(std::sin(6.283185307179586 * hz * i / 96000.0)), g, 0.0f, false, type);
+            if (i >= 48000) sum += static_cast<double>(out) * out;
+        }
+        return 20.0 * std::log10(std::sqrt(sum / 48000.0) / (0.1 / std::sqrt(2.0)));
+    };
+    CHECK(level(FilterType::LowPass, 100.0) == Approx(0.0).margin(0.5));
+    CHECK(level(FilterType::LowPass, 8000.0) < -50.0);
+    CHECK(level(FilterType::BandPass, 1000.0) == Approx(0.0).margin(0.5));
+    CHECK(level(FilterType::BandPass, 62.5) == Approx(-18.1).margin(1.0)); // four octaves off, 6 dB each
+    CHECK(level(FilterType::BandPass, 16000.0) == Approx(-18.1).margin(1.0));
+    CHECK(level(FilterType::HighPass, 16000.0) == Approx(0.0).margin(0.5));
+    CHECK(level(FilterType::HighPass, 62.5) < -40.0); // 12 dB an octave
+    CHECK(level(FilterType::Notch, 62.5) == Approx(0.0).margin(0.5));
+    CHECK(level(FilterType::Notch, 16000.0) == Approx(0.0).margin(0.5));
+    CHECK(level(FilterType::Notch, 1000.0) < -40.0);
+
+    // With the feedback up each of them stays within bounds and sings at the cutoff.
+    for (const auto type : {FilterType::BandPass, FilterType::HighPass, FilterType::Notch}) {
+        INFO("type " << static_cast<int>(type));
+        Vcf vcf;
+        const float g = static_cast<float>(std::tan(3.141592653589793 * 1000.0 / 96000.0));
+        float top = 0.0f;
+        for (int i = 0; i < 96000; ++i) top = std::max(top, std::abs(vcf.process(i == 0 ? 1.0f : 0.0f, g, 4.5f, false, type)));
+        CHECK(top > 0.1f);
+        CHECK(top <= 2.0f);
+    }
+}
+
+TEST_CASE("a step sounds as often as its ratchet says, and as its chance allows", "[sequencer][modern]") {
+    // Four steps at four a second; the notes of two rounds are counted by the gate's rises.
+    const auto triggers = [](int ratchet, int chance, int milliseconds = 2000) {
+        auto synth = plainSynth();
+        Cpu::Step steps[4];
+        for (auto& step : steps) step.note = 57;
+        steps[1].ratchet = static_cast<uint8_t>(ratchet);
+        steps[1].chance = static_cast<uint8_t>(chance);
+        synth.cpu().setSequence(steps, 4);
+        synth.setExternalClock(true, 4.0); // a step is 250 ms
+        synth.panel.seq = Cpu::Seq::Play;
+        int count = 0;
+        bool gate = false;
+        for (int ms = 0; ms < milliseconds; ++ms) {
+            render(synth, 0.001);
+            const bool now = synth.cpu().gate();
+            if (now && !gate) ++count;
+            gate = now;
+        }
+        return count;
+    };
+    const int plain = triggers(1, 100);
+    CHECK(plain == 8);
+    CHECK(triggers(2, 100) == plain + 2);
+    CHECK(triggers(4, 100) == plain + 6);
+    CHECK(triggers(1, 0) == plain - 2);
+    CHECK(triggers(4, 0) == plain - 2); // a step that does not sound does not repeat either
+    const int half = triggers(1, 50, 100000); // 100 passes
+    CHECK(half > 300 + 30);
+    CHECK(half < 300 + 70);
+}

@@ -180,11 +180,16 @@ Layout createLayout() {
         layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{rows[row][0], 1}, name + " Source",
                                                                 juce::StringArray{"Off", "Envelope 3", "Envelope", "LFO", "LFO 2", "Velocity", "Aftertouch", "Mod Wheel", "Key"}, 0));
         layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{rows[row][1], 1}, name + " Destination",
-                                                                juce::StringArray{"Pitch", "VCO 2 Pitch", "Pulse Width", "VCO 2 Level", "Cutoff", "Filter FM", "Level"}, 0));
+                                                                juce::StringArray{"Pitch", "VCO 2 Pitch", "Pulse Width", "VCO 2 Level", "Cutoff", "Filter FM", "Level", "Wave Position"}, 0));
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID{rows[row][2], 1}, name + " Amount", juce::NormalisableRange<float>(-1.0f, 1.0f), 0.0f,
             juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(juce::roundToInt(value * 100.0f)); })));
     }
+    slider(layout, id::waveLevel, "Wave Oscillator Level", 0.0f);
+    choice(layout, id::waveSet, "Wave Set", {"Harmonic", "Formant", "Hollow", "Digital"}, 0);
+    slider(layout, id::wavePosition, "Wave Position", 0.0f);
+    layout.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{id::waveOctave, 1}, "Wave Oscillator Octave", -2, 2, 0));
+    choice(layout, id::filterType, "Filter Type", {"Low Pass", "Band Pass", "High Pass", "Notch"}, 0);
     return layout;
 }
 
@@ -243,10 +248,11 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
                                             id::modFx,     id::modFxRate,    id::modFxDepth,  id::modFxFeedback, id::reverbDecay,   id::reverbDamp,
                                             id::reverbMix};
     for (size_t i = 0; i < 25; ++i) more_[i] = state.getRawParameterValue(ids[i]);
-    static constexpr const char* oscIds[22] = {id::vco2Level,  id::vco2Wave,   id::vco2Interval, id::vco2Fine,   id::vco2Sync,   id::ringLevel,  id::env3Attack, id::env3Decay,
+    static constexpr const char* oscIds[27] = {id::vco2Level,  id::vco2Wave,   id::vco2Interval, id::vco2Fine,   id::vco2Sync,   id::ringLevel,  id::env3Attack, id::env3Decay,
                                                id::env3Sustain, id::env3Release, id::mod1Source,   id::mod1Dest,   id::mod1Amount, id::mod2Source, id::mod2Dest,   id::mod2Amount,
-                                               id::mod3Source,  id::mod3Dest,    id::mod3Amount,   id::mod4Source, id::mod4Dest,   id::mod4Amount};
-    for (size_t i = 0; i < 22; ++i) osc_[i] = state.getRawParameterValue(oscIds[i]);
+                                               id::mod3Source,  id::mod3Dest,    id::mod3Amount,   id::mod4Source, id::mod4Dest,   id::mod4Amount,
+                                               id::waveLevel,   id::waveSet,     id::wavePosition, id::waveOctave, id::filterType};
+    for (size_t i = 0; i < 27; ++i) osc_[i] = state.getRawParameterValue(oscIds[i]);
 }
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
@@ -342,9 +348,14 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.env3Release = osc_[9]->load();
     for (size_t row = 0; row < 4; ++row) {
         panel.matrix[row].source = static_cast<sh1010::ModSource>(juce::jlimit(0, 8, index(osc_[10 + 3 * row])));
-        panel.matrix[row].dest = static_cast<sh1010::ModDest>(juce::jlimit(0, 6, index(osc_[11 + 3 * row])));
+        panel.matrix[row].dest = static_cast<sh1010::ModDest>(juce::jlimit(0, 7, index(osc_[11 + 3 * row])));
         panel.matrix[row].amount = osc_[12 + 3 * row]->load();
     }
+    panel.waveLevel = osc_[22]->load();
+    panel.waveSet = static_cast<sh1010::WaveSet>(juce::jlimit(0, 3, index(osc_[23])));
+    panel.wavePosition = osc_[24]->load();
+    panel.waveOctave = juce::roundToInt(osc_[25]->load());
+    panel.filterType = static_cast<sh1010::FilterType>(juce::jlimit(0, 3, index(osc_[26])));
 }
 
 } // namespace sh1010plug

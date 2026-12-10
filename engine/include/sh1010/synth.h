@@ -22,6 +22,7 @@
 #include "envelope.h"
 #include "vcf.h"
 #include "vco.h"
+#include "wavetable.h"
 
 namespace sh1010 {
 
@@ -36,7 +37,7 @@ enum class PwmMode : uint8_t { Env, Manual, Lfo };
 enum class VcaMode : uint8_t { Env, Gate };
 // Not in the SH-101: what a row of the modulation matrix takes, and where it sends it.
 enum class ModSource : uint8_t { Off, Env3, Env, Lfo, Lfo2, Velocity, Pressure, ModWheel, Key };
-enum class ModDest : uint8_t { Pitch, Vco2Pitch, PulseWidth, Vco2Level, Cutoff, FilterFm, Level };
+enum class ModDest : uint8_t { Pitch, Vco2Pitch, PulseWidth, Vco2Level, Cutoff, FilterFm, Level, WavePosition };
 
 // Every control of the front panel. Sliders and knobs are 0..1 as they stand.
 struct Panel {
@@ -136,6 +137,12 @@ struct Panel {
         float amount = 0.0f; // -1..1
     };
     std::array<ModRow, 4> matrix{};
+    // Beyond the SH-101: an oscillator that reads tables, and more outputs of the filter.
+    float waveLevel = 0.0f; // in the source mixer; at nothing the oscillator rests
+    WaveSet waveSet = WaveSet::Harmonic;
+    float wavePosition = 0.0f; // 0..1 through the set's waveforms
+    int waveOctave = 0;        // -2..2 from the first oscillator
+    FilterType filterType = FilterType::LowPass;
 };
 
 // Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
@@ -185,6 +192,7 @@ class Synth {
     Panel panel;
 
     void prepare(double sampleRate) {
+        WaveTables::get(); // made here, not when the first note needs them
         oversampling_ = sampleRate < 88000.0 ? 2 : 1;
         fs_ = sampleRate * oversampling_;
         smooth_ = coefficient(0.005);
@@ -368,6 +376,7 @@ class Synth {
         Envelope env;
         Envelope env2; // the filter's own, when it is switched in
         Vco2 vco2;
+        WaveOscillator wave;
         Envelope env3; // for the matrix
         double glideCv = cal::kLowestC; // the keyboard CV after the portamento, as a note number
         double target = cal::kLowestC;
@@ -492,6 +501,7 @@ class Synth {
         levelTarget_[3] = panel.noiseLevel * cal::kNoiseLevel * cal::kMixerGain;
         levelTarget_[4] = panel.vco2Level * cal::kSawLevel * cal::kMixerGain;
         levelTarget_[5] = panel.ringLevel * cal::kSawLevel * cal::kMixerGain;
+        levelTarget_[6] = panel.waveLevel * cal::kSawLevel * cal::kMixerGain;
         vco2Semis_ = static_cast<float>(std::clamp(panel.vco2Interval, -24, 24)) + std::clamp(panel.vco2Fine, -1.0f, 1.0f);
 
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
@@ -617,7 +627,8 @@ class Synth {
         // Not in the SH-101: every second step may come late (shuffle), and a
         // step ends where its length says, not at the clock's own fall.
         const float gateLength = cpu_.gateLength();
-        if (panel.shuffle > 0.0f || gateLength != 0.5f || riseLate_) {
+        const int ratchet = cpu_.ratchet();
+        if (panel.shuffle > 0.0f || gateLength != 0.5f || riseLate_ || ratchet > 1) {
             const double clockPhase = extClock_ ? extPhase_ : lfoPhase_;
             if (rise) {
                 clockOdd_ = !clockOdd_;
@@ -632,6 +643,24 @@ class Synth {
                 rise = true;
             }
             fall = clockHigh_ && !rise && !riseLate_ && clockPhase >= late + (1.0 - late) * static_cast<double>(gateLength);
+            // A step that sounds several times: its time in as many parts, each with a note of the gate's length.
+            if (rise) ratchetIndex_ = 0;
+            if (ratchet > 1 && !rise && !riseLate_ && clockPhase >= late) {
+                const double within = std::min((clockPhase - late) / (1.0 - late), 0.999999) * ratchet;
+                const int part = static_cast<int>(within);
+                fall = false;
+                if (part > ratchetIndex_) {
+                    ratchetIndex_ = part;
+                    clockHigh_ = true;
+                    cpu_.ratchetRise();
+                } else if (clockHigh_ && within - part >= static_cast<double>(gateLength)) {
+                    clockHigh_ = false;
+                    if (part == ratchet - 1)
+                        cpu_.clockFall(); // the last one may be tied to the next step
+                    else
+                        cpu_.ratchetFall();
+                }
+            }
         } else if (rise) {
             clockOdd_ = !clockOdd_;
         }
@@ -666,6 +695,7 @@ class Synth {
         cutoff_ += (cutoffTarget_ - cutoff_) * smooth_;
         resonance_ += (resonanceTarget_ - resonance_) * smooth_;
         width_ += (widthTarget_ - width_) * smooth_;
+        wavePosition_ += (panel.wavePosition - wavePosition_) * smooth_;
         volume_ += (volumeTarget_ - volume_) * smooth_;
         pressure_ += (pressureTarget_ - pressure_) * smooth_;
         drive_ += (panel.drive - drive_) * smooth_;
@@ -724,7 +754,7 @@ class Synth {
             voice.timbre += ((mpe ? channelTimbre_[voice.channel] : 0.0f) - voice.timbre) * smooth_;
 
             // The matrix: what each row's source gives, times its amount, summed by where it goes.
-            std::array<float, 7> to{};
+            std::array<float, 8> to{};
             if (matrixOn_) {
                 const float env3 = env3On_ ? voice.env3.process(gated) : 0.0f;
                 for (const auto& row : panel.matrix) {
@@ -764,6 +794,10 @@ class Synth {
                 const float second = voice.vco2.process(a4Hz_ * std::exp2((semis2 - 69.0) / 12.0) / fs_, panel.vco2Wave, panel.vco2Sync && voice.vco.wrapped(), voice.vco.sinceWrap());
                 mix += second * level2 + vco.saw * second * level_[5];
             }
+            if (level_[6] > 1.0e-6f) {
+                const double waveHz = hz * std::exp2(static_cast<double>(std::clamp(panel.waveOctave, -2, 2)));
+                mix += voice.wave.process(waveHz / fs_, panel.waveSet, wavePosition_ + to[static_cast<size_t>(ModDest::WavePosition)]) * level_[6];
+            }
             voice.dc += (mix - voice.dc) * dcCoef_;
             mix -= voice.dc;
 
@@ -774,7 +808,7 @@ class Synth {
                                   + std::max(0.0f, fmOct + to[static_cast<size_t>(ModDest::FilterFm)] * cal::kFilterFmOctaves) * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
                                              + (panel.fmNoise ? hiss : 0.0f));
             const double cutoffHz = std::clamp(static_cast<double>(cal::kVcfFreqZeroHz) * std::exp2(static_cast<double>(octaves)), 2.0, maxHz);
-            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_, panel.filterTwoPole);
+            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_, panel.filterTwoPole, panel.filterType);
 
             // VCA
             voice.gateLevel += ((voice.gate ? 1.0f : 0.0f) - voice.gateLevel) * (voice.gate ? gateAttack_ : gateRelease_);
@@ -871,7 +905,9 @@ class Synth {
     float resonanceTarget_ = 0.0f, resonance_ = 0.0f;
     float widthTarget_ = 0.0f, width_ = 0.0f;
     float volumeTarget_ = 0.0f, volume_ = 0.0f;
-    std::array<float, 6> levelTarget_{}, level_{}; // pulse, saw, sub, noise, the second oscillator, the ring modulator
+    std::array<float, 7> levelTarget_{}, level_{}; // pulse, saw, sub, noise, the second oscillator, the ring modulator, the wave oscillator
+    int ratchetIndex_ = 0;
+    float wavePosition_ = 0.0f;
     float vco2Semis_ = 0.0f;
     bool matrixOn_ = false, env3On_ = false;
     // What a row of the matrix moves at full amount with a source at 1: two octaves of pitch, five of the cutoff.

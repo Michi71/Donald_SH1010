@@ -13,7 +13,7 @@ constexpr int kLegendWidth = 150;
 constexpr int kMaxSteps = sh1010::Cpu::kMaxSteps;
 
 bool same(const sh1010::Cpu::Step& a, const sh1010::Cpu::Step& b) {
-    return a.note == b.note && a.rest == b.rest && a.tie == b.tie && a.velocity == b.velocity && a.slide == b.slide && a.gate == b.gate;
+    return a.note == b.note && a.rest == b.rest && a.tie == b.tie && a.velocity == b.velocity && a.slide == b.slide && a.gate == b.gate && a.ratchet == b.ratchet && a.chance == b.chance;
 }
 
 bool same(const DonaldSH1010Processor::Sequence& a, const DonaldSH1010Processor::Sequence& b) {
@@ -110,6 +110,18 @@ void StepEditor::setGate(int index, int percent) {
     commit();
 }
 
+void StepEditor::setRatchet(int index, int count) {
+    if (index < 0 || index >= sequence_.length) return;
+    sequence_.steps[static_cast<size_t>(index)].ratchet = static_cast<uint8_t>(juce::jlimit(1, 4, count));
+    commit();
+}
+
+void StepEditor::setChance(int index, int percent) {
+    if (index < 0 || index >= sequence_.length) return;
+    sequence_.steps[static_cast<size_t>(index)].chance = static_cast<uint8_t>(juce::jlimit(0, 100, percent));
+    commit();
+}
+
 void StepEditor::setVelocity(int index, int velocity) {
     if (index < 0 || index >= sequence_.length) return;
     sequence_.steps[static_cast<size_t>(index)].velocity = static_cast<uint8_t>(juce::jlimit(1, 127, velocity));
@@ -135,8 +147,10 @@ juce::Rectangle<int> StepEditor::zoneArea(int column, Zone zone) const {
     case Zone::Rest: return {area.getX(), area.getY() + 40, third, 16};
     case Zone::Tie: return {area.getX() + third, area.getY() + 40, third, 16};
     case Zone::Slide: return {area.getX() + 2 * third, area.getY() + 40, area.getWidth() - 2 * third, 16};
-    case Zone::Gate: return {area.getX(), area.getY() + 60, half - 1, area.getHeight() - 60};
-    case Zone::Velocity: return {area.getX() + half + 1, area.getY() + 60, area.getWidth() - half - 1, area.getHeight() - 60};
+    case Zone::Ratchet: return {area.getX(), area.getY() + 58, half, 14};
+    case Zone::Chance: return {area.getX() + half, area.getY() + 58, area.getWidth() - half, 14};
+    case Zone::Gate: return {area.getX(), area.getY() + 76, half - 1, area.getHeight() - 76};
+    case Zone::Velocity: return {area.getX() + half + 1, area.getY() + 76, area.getWidth() - half - 1, area.getHeight() - 76};
     case Zone::None: break;
     }
     return {};
@@ -147,7 +161,7 @@ StepEditor::Zone StepEditor::zoneAt(juce::Point<int> point, int& step) const {
     for (int column = 0; column < perPage(); ++column) {
         if (!cell(column).contains(point)) continue;
         step = page_ * perPage() + column;
-        for (const Zone zone : {Zone::Note, Zone::Rest, Zone::Tie, Zone::Slide, Zone::Gate, Zone::Velocity})
+        for (const Zone zone : {Zone::Note, Zone::Rest, Zone::Tie, Zone::Slide, Zone::Ratchet, Zone::Chance, Zone::Gate, Zone::Velocity})
             if (zoneArea(column, zone).contains(point)) return zone;
         return Zone::None;
     }
@@ -170,6 +184,14 @@ void StepEditor::mouseDown(const juce::MouseEvent& event) {
     case Zone::Tie:
     case Zone::Slide:
         toggle(step, zone);
+        dragZone_ = Zone::None;
+        break;
+    case Zone::Ratchet: // a click goes round: 1, 2, 3, 4
+        setRatchet(step, now.ratchet % 4 + 1);
+        dragZone_ = Zone::None;
+        break;
+    case Zone::Chance: // and here: 100, 75, 50, 25
+        setChance(step, now.chance <= 25 ? 100 : (now.chance <= 50 ? 25 : (now.chance <= 75 ? 50 : 75)));
         dragZone_ = Zone::None;
         break;
     case Zone::Note: dragStart_ = now.note; break;
@@ -213,8 +235,10 @@ void StepEditor::paint(juce::Graphics& g) {
     g.drawText(juce::String(first) + " - " + juce::String(juce::jmin(kMaxSteps, first + perPage() - 1)), 74, 86, 66, 22,
                juce::Justification::centredLeft);
     g.setFont(panelFont(9.5f));
-    g.drawText("R rest  T tie  S slide", 8, 56, 132, 12, juce::Justification::centredLeft);
-    g.drawText("bars: gate, velocity", 8, 68, 132, 12, juce::Justification::centredLeft);
+    g.setFont(panelFont(9.0f));
+    g.drawText("R rest  T tie  S slide", 8, 53, 132, 11, juce::Justification::centredLeft);
+    g.drawText("x repeats  % chance", 8, 63, 132, 11, juce::Justification::centredLeft);
+    g.drawText("bars: gate, velocity", 8, 73, 132, 11, juce::Justification::centredLeft);
 
     const auto window = getLocalBounds().withTrimmedLeft(kLegendWidth - 2).toFloat();
     if (!skin::drawSliced(g, "display", window, 28)) {
@@ -255,6 +279,11 @@ void StepEditor::paint(juce::Graphics& g) {
         flag(Zone::Rest, "R", step.rest);
         flag(Zone::Tie, "T", step.tie);
         flag(Zone::Slide, "S", step.slide);
+        // how often the step sounds within its time, and in how many of a hundred passes
+        const auto ratchet = "x" + juce::String(static_cast<int>(step.ratchet));
+        const auto chance = step.chance < 100 ? juce::String(static_cast<int>(step.chance)) : juce::String("%"); // a cell is too narrow for "100%"
+        flag(Zone::Ratchet, ratchet.toRawUTF8(), step.ratchet > 1);
+        flag(Zone::Chance, chance.toRawUTF8(), step.chance < 100);
 
         // gate and velocity as columns of lit segments
         const auto meter = [&](Zone zone, float part, bool own) {

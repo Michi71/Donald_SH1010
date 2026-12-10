@@ -61,7 +61,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 120);
+    CHECK(ids.size() == 125);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -955,4 +955,47 @@ TEST_CASE("the second oscillator and the matrix reach the engine and are kept wi
     CHECK(p.apvts.getRawParameterValue(sh1010plug::id::vco2Level)->load() == 0.0f);
     p.selectPatch(30);
     check();
+}
+
+TEST_CASE("steps keep their ratchet and chance, and older steps load without them", "[plugin][modern]") {
+    DonaldSH1010Processor::Sequence sequence;
+    sequence.length = 2;
+    sequence.steps[0] = {60, false, true, 100, false, 40, 3, 50};
+    sequence.steps[1] = {72, true, false, 127, true, 0, 1, 100};
+    const auto text = DonaldSH1010Processor::encodeSteps(sequence);
+    const auto back = DonaldSH1010Processor::decodeSteps(text);
+    REQUIRE(back.length == 2);
+    CHECK(back.steps[0].note == 60);
+    CHECK(back.steps[0].tie);
+    CHECK(back.steps[0].velocity == 100);
+    CHECK(back.steps[0].gate == 40);
+    CHECK(back.steps[0].ratchet == 3);
+    CHECK(back.steps[0].chance == 50);
+    CHECK(back.steps[1].rest);
+    CHECK(back.steps[1].slide);
+    CHECK(back.steps[1].ratchet == 1);
+    CHECK(back.steps[1].chance == 100);
+
+    const auto old = DonaldSH1010Processor::decodeSteps("W023c6428"); // the format before: a tied C4, velocity 100, gate 40
+    REQUIRE(old.length == 1);
+    CHECK(old.steps[0].note == 60);
+    CHECK(old.steps[0].tie);
+    CHECK(old.steps[0].gate == 40);
+    CHECK(old.steps[0].ratchet == 1);
+    CHECK(old.steps[0].chance == 100);
+    CHECK(DonaldSH1010Processor::decodeSteps("X003c7f0009ff").steps[0].ratchet == 4); // damaged values are brought into range
+    CHECK(DonaldSH1010Processor::decodeSteps("X003c7f0009ff").steps[0].chance == 100);
+
+    DonaldSH1010Processor p;
+    setChoice(p, sh1010plug::id::filterType, 3);
+    setChoice(p, sh1010plug::id::waveSet, 2);
+    p.apvts.getParameter(sh1010plug::id::waveLevel)->setValueNotifyingHost(0.6f);
+    auto* octave = p.apvts.getParameter(sh1010plug::id::waveOctave);
+    octave->setValueNotifyingHost(octave->convertTo0to1(-2.0f));
+    sh1010::Panel panel;
+    sh1010plug::PanelReader(p.apvts).read(panel);
+    CHECK(panel.filterType == sh1010::FilterType::Notch);
+    CHECK(panel.waveSet == sh1010::WaveSet::Hollow);
+    CHECK(panel.waveLevel == Catch::Approx(0.6f));
+    CHECK(panel.waveOctave == -2);
 }

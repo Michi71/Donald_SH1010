@@ -85,7 +85,7 @@ without building.
 The panel shows the SH-101's sections and controllers. Underneath, a row
 of buttons brings up one layer at a time: **KEYBOARD**, **SEQUENCER**
 (clock and step editor), **VOICE**, **DYNAMICS**, **MODULATION**,
-**FILTER**, **EFFECTS**, **VCO 2 / ENV 3** and **MATRIX**. The layers hold everything that goes beyond
+**FILTER**, **EFFECTS**, **VCO 2 / WAVE** and **MATRIX**. The layers hold everything that goes beyond
 the SH-101, with the same faders, knobs, slide switches and lamp buttons
 as the panel; the memory, the tuning and the file import sit in the title
 bar. The controls named below are spread over the layers by what they act
@@ -210,6 +210,23 @@ it is heard until it is switched in or turned up.
   2's level, cutoff, filter FM, level), with an amount either way. At full
   amount a source at 1 moves the pitch by two octaves and the cutoff by
   five. The third envelope runs only for the matrix.
+- **WAVE OSCILLATOR:** a third source in the mixer that reads its waveform
+  from tables. SET picks one of four rows of sixteen waveforms (HARMONIC: a
+  sawtooth that opens from its fundamental; FORMANT: a hump that wanders up
+  through the harmonics; HOLLOW: from odd harmonics to even ones; DIGITAL:
+  harmonics with wider and wider gaps), POSITION moves through the row
+  without steps, and the matrix can move it too. OCTAVE sets it up to two
+  octaves either way of VCO 1. The tables are made from their harmonics when
+  the plug-in starts, none is taken from another instrument, and each note
+  reads one whose harmonics all lie below half the sample rate. At no level
+  the oscillator rests.
+- **Filter TYPE:** besides the low pass a band pass, a high pass and a notch,
+  each with 12 dB per octave, taken from the same four stages, so that the
+  resonance and its oscillation stay what they are.
+- **Ratchet and chance:** in the step editor each step has two more fields.
+  A click on **x1** goes round 1, 2, 3, 4: the step sounds that often within
+  its time. A click on **%** goes round 100, 75, 50, 25: in that many of a
+  hundred passes the step sounds at all.
 - **PHASER / FLANGER:** one of the two, before the chorus. The phaser is
   six all-pass stages swept between 200 Hz and 4 kHz, the flanger a delay
   swept between half a millisecond and seven; RATE runs from 0.05 to 8 Hz,

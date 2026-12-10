@@ -127,8 +127,11 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     }
     void handleMidi(const juce::MidiMessage& message);
     PatchValues panelValues() const;
+  public: // the steps as the text a state keeps them in
     static juce::String encodeSteps(const Sequence& sequence);
     static Sequence decodeSteps(const juce::String& steps);
+
+  private:
 
     sh1010::Synth synth_;
     sh1010::Doubling doubling_;

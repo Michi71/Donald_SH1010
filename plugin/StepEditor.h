@@ -27,11 +27,13 @@ class StepEditor final : public juce::Component, private juce::Timer {
     void mouseDoubleClick(const juce::MouseEvent&) override;
 
     // What a click or drag does, also for tests.
-    enum class Zone { None, Note, Rest, Tie, Slide, Gate, Velocity };
+    enum class Zone { None, Note, Rest, Tie, Slide, Gate, Velocity, Ratchet, Chance };
     void setLength(int length);
     void toggle(int step, Zone zone);
     void setNote(int step, int note);
     void setGate(int step, int percent);  // 0: the panel's GATE
+    void setRatchet(int step, int count);  // 1..4 notes within the step
+    void setChance(int step, int percent); // in how many of a hundred passes it sounds
     void setVelocity(int step, int velocity);
     const DonaldSH1010Processor::Sequence& sequence() const noexcept { return sequence_; }
     void refresh(); // takes the sequencer's steps anew

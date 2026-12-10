@@ -41,6 +41,8 @@ class Cpu {
         uint8_t velocity = 127; // not in the SH-101: how hard the key was struck
         bool slide = false;     // not in the SH-101: glides from the step before, without a new trigger
         uint8_t gate = 0;       // not in the SH-101: its length in percent of the step; 0 takes the panel's
+        uint8_t ratchet = 1;    // not in the SH-101: how often it sounds within its time, 1..4
+        uint8_t chance = 100;   // not in the SH-101: in how many of a hundred passes it sounds at all
     };
 
     static constexpr int kMaxSteps = cal::kSequencerSteps;
@@ -106,6 +108,17 @@ class Cpu {
     // sequencer step sounds (as a part of the step; the SH-101 has one half).
     void setArpOctaves(int octaves) { arpOctaves_ = octaves < 1 ? 1 : (octaves > 4 ? 4 : octaves); }
     void setGateLength(float fraction) { gateLength_ = fraction; }
+    // How often the step that is playing sounds within its time, and the notes after the first.
+    int ratchet() const {
+        if (seq_ != Seq::Play || length_ == 0 || playPos_ < 0 || !stepSounds_) return 1;
+        const int count = steps_[static_cast<size_t>(playPos_)].ratchet;
+        return count < 1 ? 1 : (count > 4 ? 4 : count);
+    }
+    void ratchetRise() {
+        gate_ = true;
+        ++trigger_;
+    }
+    void ratchetFall() { gate_ = false; }
     float gateLength() const {
         if (seq_ == Seq::Play && length_ > 0 && playPos_ >= 0)
             if (const int own = steps_[static_cast<size_t>(playPos_)].gate; own > 0) return static_cast<float>(own) * 0.01f;
@@ -184,7 +197,12 @@ class Cpu {
             if (length_ == 0) return;
             playPos_ = (playPos_ + 1) % length_;
             const Step& step = steps_[static_cast<size_t>(playPos_)];
-            if (step.rest) {
+            stepSounds_ = !step.rest;
+            if (stepSounds_ && step.chance < 100) { // a draw of its own, which leaves the LFO's random wave as it was
+                chanceSeed_ = chanceSeed_ * 1664525u + 1013904223u;
+                stepSounds_ = (chanceSeed_ >> 16) % 100u < step.chance;
+            }
+            if (!stepSounds_) {
                 gate_ = false;
                 return;
             }
@@ -257,7 +275,11 @@ class Cpu {
         length_ = count < 0 ? 0 : (count > kMaxSteps ? kMaxSteps : count);
         for (int i = 0; i < length_; ++i) {
             steps_[static_cast<size_t>(i)] = steps[i];
-            if (steps_[static_cast<size_t>(i)].note > 127) steps_[static_cast<size_t>(i)].note = 127; // a damaged state may hold anything
+            auto& step = steps_[static_cast<size_t>(i)];
+            if (step.note > 127) step.note = 127; // a damaged state may hold anything
+            if (step.ratchet < 1) step.ratchet = 1;
+            if (step.ratchet > 4) step.ratchet = 4;
+            if (step.chance > 100) step.chance = 100;
         }
         playPos_ = -1;
         if (loadPos_ > length_) loadPos_ = length_; // while loading: the next step follows these, not the ones that were there
@@ -482,6 +504,8 @@ class Cpu {
     int arpOctaves_ = 1, arpOctave_ = 0, arpIndex_ = -1;
     uint32_t arpSeed_ = 0x2545F491u;
     float gateLength_ = 0.5f;
+    bool stepSounds_ = false;
+    uint32_t chanceSeed_ = 0x1010u;
 
     std::array<Step, kMaxSteps> steps_{};
     int length_ = 0;
