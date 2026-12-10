@@ -1,8 +1,18 @@
-# Donald SH1010 0.1.0
+# Donald SH1010 0.2.0
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## New in 0.2.0
+- MIDI learn: right click a fader, knob, slide switch, lamp button or one of
+  the matrix's menus, choose "MIDI learn" and move a controller. The name
+  plate says which parameter waits. The same menu removes a controller or all
+  of them; the assignments are kept with the session.
+- An about box: a click on the name on the panel shows the version, the
+  licence and the credits.
+- Nothing else changed: the sound, the patches and the sessions are those of
+  0.1.0.
 
 ## New in 0.1.0
 The first release.
