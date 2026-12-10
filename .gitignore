@@ -13,3 +13,4 @@ Builds/*
 !Builds/.gitkeep
 .env
 doc/
+clips/
