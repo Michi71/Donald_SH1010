@@ -174,9 +174,20 @@ instrument described above.
   panel as a patch file (`.sh1010`, the parameters by name) and load such a
   file into the selected slot.
 - **ASSIGN:** mono, unison (four detuned voices on the key), poly (four
-  voices; the keys go to the voices directly, so arpeggio, sequencer and key
-  transpose rest, HOLD sustains) and chord (voices 2 to 4, each with its
-  switch and its distance from the key in semitones).
+  voices; the keys go to the voices directly, HOLD sustains) and chord
+  (voices 2 to 4, each with its switch and its distance from the key in
+  semitones).
+- **Sequencer and arpeggio in poly mode:** every step and every note of the
+  arpeggio takes a voice of its own, so it rings out with its release while
+  the next ones sound. The arpeggio takes the keys with it. Over a playing
+  sequence the keys play along on the voices that are left; when none is
+  free a new note takes the oldest voice of its own kind, so the keys and
+  the sequence do not silence each other while each has a voice. A step may
+  hold a **chord** of up to four notes: while loading in poly mode, keys
+  that are down together are one step (in the other modes every key is a
+  step, as in the SH-101), and the step editor sets the chord too. A step
+  that is tied or slid moves the voices of the step before. The other modes
+  play a step's first note. KEY TRANSPOSE works in poly mode as well.
 - **LFO:** sawtooth and reverse sawtooth on the waveform switch; **LFO ADV**
   lets the rate slider reach into the audio range.
 - **VCO range** down to 64'. **NOISE VAR** is a darker noise.
@@ -326,6 +337,10 @@ steps.
 
 - The note of a step: drag it up or down. A click behind the last step
   makes the sequence that long; **-**, **+** and **CLEAR** set the length.
+- The chord of a step: a right click on its note adds a note at an interval
+  from it (up to three, played in poly mode), removes one or clears the
+  chord. The marks under the note count them; dragging the note moves the
+  chord with it.
 - **R**, **T**, **S**: rest, tie and slide. A step that slides glides from
   the step before without a new trigger, whatever the portamento switch
   says.
@@ -337,8 +352,8 @@ steps.
 
 **LOAD FILE** in the title bar reads a patch or a pattern file of the SH-01A
 (`SH01A_PATCHx_yy.PRM`, `SH01A_PTNx_yy.PRM` of its backup folder) and sets
-the panel or the sequencer from it. Of a pattern step with several notes the
-first is taken. Roland does not document how the switch positions are
+the panel or the sequencer from it. A pattern step with several notes
+becomes a chord of up to four. Roland does not document how the switch positions are
 stored; the mapping in `plugin/PatchImport.cpp` was checked with test files
 against the panel a public patch visualizer draws for them.
 

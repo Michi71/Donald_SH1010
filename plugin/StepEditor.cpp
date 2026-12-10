@@ -2,6 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "StepEditor.h"
 
+#include <algorithm>
+#include <utility>
+
 #include "PanelComponents.h"
 #include "Skin.h"
 
@@ -13,7 +16,7 @@ constexpr int kLegendWidth = 150;
 constexpr int kMaxSteps = sh1010::Cpu::kMaxSteps;
 
 bool same(const sh1010::Cpu::Step& a, const sh1010::Cpu::Step& b) {
-    return a.note == b.note && a.rest == b.rest && a.tie == b.tie && a.velocity == b.velocity && a.slide == b.slide && a.gate == b.gate && a.ratchet == b.ratchet && a.chance == b.chance;
+    return a.note == b.note && a.rest == b.rest && a.tie == b.tie && a.velocity == b.velocity && a.slide == b.slide && a.gate == b.gate && a.ratchet == b.ratchet && a.chance == b.chance && a.chord == b.chord;
 }
 
 bool same(const DonaldSH1010Processor::Sequence& a, const DonaldSH1010Processor::Sequence& b) {
@@ -100,8 +103,84 @@ void StepEditor::toggle(int index, Zone zone) {
 
 void StepEditor::setNote(int index, int note) {
     if (index < 0 || index >= sequence_.length) return;
-    sequence_.steps[static_cast<size_t>(index)].note = static_cast<uint8_t>(juce::jlimit(0, 127, note));
+    auto& step = sequence_.steps[static_cast<size_t>(index)];
+    const int to = juce::jlimit(0, 127, note);
+    for (auto& more : step.chord) // the chord keeps its intervals
+        if (more != 0) more = static_cast<uint8_t>(juce::jlimit(1, 127, more + to - step.note));
+    step.note = static_cast<uint8_t>(to);
     commit();
+}
+
+void StepEditor::addChordNote(int index, int note) {
+    if (index < 0 || index >= sequence_.length || note < 1 || note > 127) return;
+    auto& step = sequence_.steps[static_cast<size_t>(index)];
+    if (note == step.note) return;
+    for (auto& more : step.chord) {
+        if (more == note) return;
+        if (more == 0) {
+            more = static_cast<uint8_t>(note);
+            commit();
+            return;
+        }
+    }
+}
+
+void StepEditor::removeChordNote(int index, int note) {
+    if (index < 0 || index >= sequence_.length) return;
+    auto& chord = sequence_.steps[static_cast<size_t>(index)].chord;
+    size_t kept = 0;
+    for (const uint8_t more : chord)
+        if (more != 0 && more != note) chord[kept++] = more;
+    while (kept < chord.size()) chord[kept++] = 0; // no gaps
+    commit();
+}
+
+void StepEditor::clearChord(int index) {
+    if (index < 0 || index >= sequence_.length) return;
+    sequence_.steps[static_cast<size_t>(index)].chord = {};
+    commit();
+}
+
+void StepEditor::showChordMenu(int index) {
+    if (index < 0 || index >= sequence_.length) return;
+    const auto& step = sequence_.steps[static_cast<size_t>(index)];
+    const auto name = [](int note) { return juce::MidiMessage::getMidiNoteName(note, true, true, 4); };
+    juce::String notes = name(step.note);
+    int count = 0;
+    for (const uint8_t more : step.chord)
+        if (more != 0) {
+            notes << " + " << name(more);
+            ++count;
+        }
+    juce::PopupMenu menu;
+    menu.setLookAndFeel(&getLookAndFeel());
+    menu.addSectionHeader("Step " + juce::String(index + 1) + ":  " + notes);
+    // What is added: an interval from the step's note. Ids: 1000 + the note added, 2000 + the note removed, 1 clears.
+    static constexpr std::pair<int, const char*> kIntervals[] = {{3, "Minor third"}, {4, "Major third"}, {5, "Fourth"}, {7, "Fifth"},
+                                                                {8, "Minor sixth"}, {9, "Major sixth"}, {10, "Minor seventh"}, {11, "Major seventh"},
+                                                                {12, "Octave"}, {14, "Ninth"}, {-12, "Octave below"}, {-5, "Fourth below"}};
+    juce::PopupMenu add;
+    for (const auto& [interval, text] : kIntervals) {
+        const int note = step.note + interval;
+        const bool there = std::find(step.chord.begin(), step.chord.end(), static_cast<uint8_t>(note)) != step.chord.end();
+        add.addItem(1000 + note, juce::String(text) + "  (" + name(note) + ")", note >= 1 && note <= 127 && !there);
+    }
+    menu.addSubMenu("Add a note", add, count < static_cast<int>(step.chord.size()));
+    for (const uint8_t more : step.chord)
+        if (more != 0) menu.addItem(2000 + more, "Remove " + name(more));
+    menu.addSeparator();
+    menu.addItem(1, "Clear the chord", count > 0);
+    const auto at = zoneArea(index - page_ * perPage(), Zone::Note);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(at)),
+                       [safe = juce::Component::SafePointer<StepEditor>(this), index](int result) {
+                           if (safe == nullptr) return;
+                           if (result == 1)
+                               safe->clearChord(index);
+                           else if (result >= 2000)
+                               safe->removeChordNote(index, result - 2000);
+                           else if (result >= 1000)
+                               safe->addChordNote(index, result - 1000);
+                       });
 }
 
 void StepEditor::setGate(int index, int percent) {
@@ -176,6 +255,10 @@ void StepEditor::mouseDown(const juce::MouseEvent& event) {
         setLength(step + 1);
         return;
     }
+    if (event.mods.isPopupMenu()) { // the chord of the step
+        if (zone == Zone::Note) showChordMenu(step);
+        return;
+    }
     const auto& now = sequence_.steps[static_cast<size_t>(step)];
     dragStep_ = step;
     dragZone_ = zone;
@@ -234,11 +317,11 @@ void StepEditor::paint(juce::Graphics& g) {
     const int first = page_ * perPage() + 1;
     g.drawText(juce::String(first) + " - " + juce::String(juce::jmin(kMaxSteps, first + perPage() - 1)), 74, 86, 66, 22,
                juce::Justification::centredLeft);
-    g.setFont(panelFont(9.5f));
-    g.setFont(panelFont(9.0f));
-    g.drawText("R rest  T tie  S slide", 8, 53, 132, 11, juce::Justification::centredLeft);
-    g.drawText("x repeats  % chance", 8, 63, 132, 11, juce::Justification::centredLeft);
-    g.drawText("bars: gate, velocity", 8, 73, 132, 11, juce::Justification::centredLeft);
+    g.setFont(panelFont(8.5f));
+    g.drawText("R rest  T tie  S slide", 8, 53, 136, 9, juce::Justification::centredLeft);
+    g.drawText("x repeats  % chance", 8, 61, 136, 9, juce::Justification::centredLeft);
+    g.drawText("bars: gate, velocity", 8, 69, 136, 9, juce::Justification::centredLeft);
+    g.drawText("right click a note: chord", 8, 77, 136, 9, juce::Justification::centredLeft);
 
     const auto window = getLocalBounds().withTrimmedLeft(kLegendWidth - 2).toFloat();
     if (!skin::drawSliced(g, "display", window, 28)) {
@@ -267,6 +350,11 @@ void StepEditor::paint(juce::Graphics& g) {
         g.setColour(playing ? juce::Colour(0xff1a0806) : lit.withAlpha(step.rest ? 0.35f : 1.0f));
         g.setFont(panelFont(11.0f, true));
         g.drawText(step.rest ? "-" : juce::MidiMessage::getMidiNoteName(step.note, true, true, 4), note, juce::Justification::centred);
+        // the notes of its chord: a mark each along the lower edge
+        int marks = 0;
+        for (const uint8_t more : step.chord) marks += more != 0 ? 1 : 0;
+        for (int i = 0; i < marks; ++i)
+            g.fillRect(note.getCentreX() - static_cast<float>(marks) * 3.0f + static_cast<float>(i) * 6.0f + 1.0f, note.getBottom() - 4.0f, 4.0f, 2.0f);
 
         const auto flag = [&](Zone zone, const char* letter, bool on) {
             const auto box = zoneArea(column, zone).reduced(1, 0).toFloat();

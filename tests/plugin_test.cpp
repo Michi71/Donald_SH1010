@@ -170,6 +170,8 @@ TEST_CASE("editor snapshot", "[.snapshot]") {
         sequence.steps[5].tie = true;
         sequence.steps[6].gate = 85;
         sequence.steps[7].velocity = 60;
+        sequence.steps[0].chord = {55, 60, 0};
+        sequence.steps[8].chord = {53, 58, 62};
         p.setSequence(sequence);
     }
     p.editorLayer.store(juce::SystemStats::getEnvironmentVariable("SH1010_LAYER", "0").getIntValue()); // which layer to show
@@ -1144,4 +1146,128 @@ TEST_CASE("every control of the panel names a parameter for the MIDI learn menu,
     CHECK_FALSE(panel->aboutShowing());
     panel->showAbout();
     CHECK(panel->aboutShowing());
+}
+
+TEST_CASE("the chords of the steps are kept with the state, and a sequence without them is written as before", "[plugin][sequencer][poly]") {
+    DonaldSH1010Processor::Sequence sequence;
+    sequence.length = 3;
+    sequence.steps[0] = {60, false, true, 100, false, 40, 3, 50};
+    sequence.steps[1] = {72, true, false, 127, true, 0, 1, 100};
+    sequence.steps[2].note = 48;
+    const auto plain = DonaldSH1010Processor::encodeSteps(sequence);
+    CHECK(plain.startsWithChar('X')); // what 0.2.0 and before read
+    CHECK(plain.length() == 1 + 3 * 12);
+
+    sequence.steps[0].chord = {64, 67, 0};
+    sequence.steps[2].chord = {55, 60, 64};
+    const auto text = DonaldSH1010Processor::encodeSteps(sequence);
+    CHECK(text.startsWithChar('Y'));
+    const auto back = DonaldSH1010Processor::decodeSteps(text);
+    REQUIRE(back.length == 3);
+    CHECK(back.steps[0].note == 60);
+    CHECK(back.steps[0].tie);
+    CHECK(back.steps[0].gate == 40);
+    CHECK(back.steps[0].ratchet == 3);
+    CHECK(back.steps[0].chance == 50);
+    CHECK(back.steps[0].chord == std::array<uint8_t, 3>{64, 67, 0});
+    CHECK(back.steps[1].rest);
+    CHECK(back.steps[1].chord == std::array<uint8_t, 3>{0, 0, 0});
+    CHECK(back.steps[2].chord == std::array<uint8_t, 3>{55, 60, 64});
+    CHECK(DonaldSH1010Processor::decodeSteps(plain).steps[2].chord == std::array<uint8_t, 3>{0, 0, 0});
+
+    // through a whole state
+    DonaldSH1010Processor p;
+    p.setSequence(sequence);
+    juce::MemoryBlock saved;
+    p.getStateInformation(saved);
+    DonaldSH1010Processor q;
+    q.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    CHECK(q.sequence().length == 3);
+    CHECK(q.sequence().steps[0].chord == std::array<uint8_t, 3>{64, 67, 0});
+    CHECK(q.sequence().steps[2].chord == std::array<uint8_t, 3>{55, 60, 64});
+}
+
+TEST_CASE("a pattern step with several notes is read as a chord", "[plugin][patch][poly]") {
+    const auto pattern = sh1010plug::parseSh01aPattern("END_STEP\t= 1\nSTEP 1\t= REST=0 TIE=0 NOTE=48:96 NOTE=55:90 NOTE=60:80 NOTE=64:80 NOTE=67:80\n"
+                                                       "STEP 2\t= REST=0 TIE=0 NOTE=50:96\n");
+    REQUIRE(pattern.steps.size() == 2);
+    CHECK(pattern.steps[0].note == 48);
+    CHECK(pattern.steps[0].chord == std::array<uint8_t, 3>{55, 60, 64}); // four notes to a step
+    CHECK(pattern.steps[1].note == 50);
+    CHECK(pattern.steps[1].chord == std::array<uint8_t, 3>{0, 0, 0});
+}
+
+TEST_CASE("the step editor sets the chord of a step", "[plugin][sequencer][poly]") {
+    DonaldSH1010Processor p;
+    DonaldSH1010Processor::Sequence sequence;
+    sequence.length = 2;
+    sequence.steps[0].note = 60;
+    sequence.steps[1].note = 62;
+    p.setSequence(sequence);
+    sh1010plug::StepEditor editor(p);
+    editor.addChordNote(0, 64);
+    editor.addChordNote(0, 67);
+    editor.addChordNote(0, 64); // there already
+    editor.addChordNote(0, 60); // the step's own note
+    CHECK(p.sequence().steps[0].chord == std::array<uint8_t, 3>{64, 67, 0});
+    editor.addChordNote(0, 72);
+    editor.addChordNote(0, 76); // full
+    CHECK(p.sequence().steps[0].chord == std::array<uint8_t, 3>{64, 67, 72});
+    editor.setNote(0, 62); // the chord moves with its note
+    CHECK(p.sequence().steps[0].note == 62);
+    CHECK(p.sequence().steps[0].chord == std::array<uint8_t, 3>{66, 69, 74});
+    editor.removeChordNote(0, 66);
+    CHECK(p.sequence().steps[0].chord == std::array<uint8_t, 3>{69, 74, 0});
+    editor.clearChord(0);
+    CHECK(p.sequence().steps[0].chord == std::array<uint8_t, 3>{0, 0, 0});
+    CHECK(p.sequence().steps[1].note == 62);
+}
+
+TEST_CASE("the plugin plays a chord step in poly mode and loads one from keys held together", "[plugin][sequencer][poly]") {
+    DonaldSH1010Processor p;
+    p.setPlayConfigDetails(0, 2, 48000.0, 256);
+    p.prepareToPlay(48000.0, 256);
+    const auto set = [&](const char* id, float value) {
+        auto* parameter = p.apvts.getParameter(id);
+        REQUIRE(parameter != nullptr);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+    };
+    const auto run = [&](int blocks, const juce::MidiBuffer& first = {}) {
+        float loudest = 0.0f;
+        for (int i = 0; i < blocks; ++i) {
+            juce::AudioBuffer<float> buffer(2, 256);
+            buffer.clear();
+            juce::MidiBuffer midi;
+            if (i == 0) midi = first;
+            p.processBlock(buffer, midi);
+            loudest = std::max(loudest, buffer.getMagnitude(0, 256));
+        }
+        return loudest;
+    };
+    set(sh1010plug::id::assignMode, 2.0f); // poly
+    run(4);
+    // LOAD, three keys together, then one alone
+    set(sh1010plug::id::seqMode, 1.0f);
+    run(4);
+    juce::MidiBuffer chord;
+    for (const int note : {57, 61, 64}) chord.addEvent(juce::MidiMessage::noteOn(1, note, 0.8f), 0);
+    run(8, chord);
+    juce::MidiBuffer release;
+    for (const int note : {57, 61, 64}) release.addEvent(juce::MidiMessage::noteOff(1, note), 0);
+    run(8, release);
+    juce::MidiBuffer single;
+    single.addEvent(juce::MidiMessage::noteOn(1, 59, 0.8f), 0);
+    single.addEvent(juce::MidiMessage::noteOff(1, 59), 100);
+    run(8, single);
+    set(sh1010plug::id::seqMode, 0.0f);
+    run(8);
+    const auto loaded = p.sequence();
+    REQUIRE(loaded.length == 2);
+    CHECK(loaded.steps[0].note == 57);
+    CHECK(loaded.steps[0].chord == std::array<uint8_t, 3>{61, 64, 0});
+    CHECK(loaded.steps[1].note == 59);
+    run(800); // let it ring out
+    CHECK(run(8) < 0.001f);
+    set(sh1010plug::id::seqMode, 2.0f); // PLAY
+    CHECK(run(800) > 0.01f); // more than four seconds: the sequence sounds in poly mode
 }

@@ -1503,3 +1503,218 @@ TEST_CASE("a step sounds as often as its ratchet says, and as its chance allows"
     CHECK(half > 300 + 30);
     CHECK(half < 300 + 70);
 }
+
+namespace {
+
+// How much of a tone is in a signal: the magnitude of one frequency (Goertzel), against a sine of level 1.
+float tone(const std::vector<float>& x, double hz) {
+    const double w = 2.0 * 3.14159265358979323846 * hz / kRate;
+    const double coefficient = 2.0 * std::cos(w);
+    double s1 = 0.0, s2 = 0.0;
+    for (size_t i = 0; i < x.size(); ++i) {
+        const double window = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * static_cast<double>(i) / static_cast<double>(x.size() - 1));
+        const double s0 = static_cast<double>(x[i]) * window + coefficient * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return static_cast<float>(std::sqrt(std::max(0.0, s1 * s1 + s2 * s2 - coefficient * s1 * s2)) / (0.25 * static_cast<double>(x.size())));
+}
+
+// The external clock's first step begins a step's time after the start.
+constexpr double kLeadIn = 0.249;
+
+double hertz(int note) { return 440.0 * std::pow(2.0, (note - 69) / 12.0); }
+
+// A sawtooth that rings out for a while after its gate, and a sequencer at four steps a second.
+Synth ringingSynth(Assign assign) {
+    Synth synth;
+    synth.panel = Panel{};
+    synth.panel.cutoff = 1.0f;
+    synth.panel.vcaMode = VcaMode::Env;
+    synth.panel.release = 0.6f;
+    synth.panel.assign = assign;
+    synth.prepare(kRate);
+    synth.setExternalClock(true, 4.0); // a step is 250 ms, its note 125 ms
+    return synth;
+}
+
+} // namespace
+
+TEST_CASE("in poly mode every step of the sequencer has a voice of its own and rings out under the next", "[voice][poly][modern]") {
+    // Two steps a fifth apart: how much of the first is left while the second sounds.
+    const auto left = [](Assign assign) {
+        auto synth = ringingSynth(assign);
+        Cpu::Step steps[4];
+        steps[0].note = 57;
+        steps[1].note = 64;
+        steps[2].rest = steps[3].rest = true;
+        synth.cpu().setSequence(steps, 4);
+        synth.panel.seq = Cpu::Seq::Play;
+        render(synth, kLeadIn);
+        render(synth, 0.26); // the first step, and the second has begun
+        const auto second = render(synth, 0.1);
+        CHECK(tone(second, hertz(64)) > 0.02f);
+        return tone(second, hertz(57)) / tone(second, hertz(64));
+    };
+    CHECK(left(Assign::Mono) < 0.05f); // one voice: the first note is gone
+    CHECK(left(Assign::Poly) > 0.3f);
+}
+
+TEST_CASE("in poly mode the arpeggio takes the keys and gives every note a voice", "[voice][poly][modern]") {
+    auto synth = ringingSynth(Assign::Poly);
+    synth.panel.arp = Cpu::Arp::Up;
+    render(synth, 0.01);
+    synth.noteOn(57);
+    synth.noteOn(61);
+    synth.noteOn(64);
+    CHECK(synth.soundingVoices() <= 1); // not the chord
+    render(synth, 0.24); // the clock's next step begins the arpeggio
+    render(synth, 0.26);
+    CHECK(synth.soundingVoices() == 1);
+    const auto second = render(synth, 0.1); // the second note sounds, the first rings out
+    CHECK(tone(second, hertz(61)) > 0.02f);
+    CHECK(tone(second, hertz(57)) > 0.3f * tone(second, hertz(61)));
+    CHECK(tone(second, hertz(64)) < 0.2f * tone(second, hertz(61))); // its turn has not come
+    synth.noteOff(57);
+    synth.noteOff(61);
+    synth.noteOff(64);
+    render(synth, 0.01);
+    CHECK(synth.soundingVoices() == 0);
+    // without the arpeggio the keys are the chord again
+    synth.panel.arp = Cpu::Arp::Off;
+    render(synth, 2.0);
+    synth.noteOn(57);
+    synth.noteOn(61);
+    synth.noteOn(64);
+    CHECK(synth.soundingVoices() == 3);
+}
+
+TEST_CASE("in poly mode the keys play over the sequence and keep their voices", "[voice][poly][modern]") {
+    auto synth = ringingSynth(Assign::Poly);
+    synth.panel.polyVoices = 3;
+    Cpu::Step steps[4];
+    for (auto& step : steps) step.note = 82; // no partial of the keys below comes near it
+    synth.cpu().setSequence(steps, 4);
+    synth.panel.seq = Cpu::Seq::Play;
+    render(synth, kLeadIn);
+    render(synth, 0.3);
+    synth.noteOn(50);
+    synth.noteOn(55);
+    // Two of the three voices are the keys' for three rounds of the sequence: its notes take the one left.
+    for (int i = 0; i < 30; ++i) {
+        const auto block = render(synth, 0.1);
+        INFO("block " << i);
+        CHECK(tone(block, hertz(50)) > 0.02f);
+        CHECK(tone(block, hertz(55)) > 0.02f);
+    }
+    const auto with = render(synth, 1.0);
+    CHECK(tone(with, hertz(82)) > 0.005f); // and the sequence is still heard
+    synth.noteOff(50);
+    synth.noteOff(55);
+    render(synth, 3.0);
+    const auto without = render(synth, 1.0);
+    CHECK(tone(without, hertz(50)) < 0.002f);
+    CHECK(tone(without, hertz(82)) > 0.005f);
+    // PLAY off: the sequence ends, the keys play on
+    synth.panel.seq = Cpu::Seq::Off;
+    render(synth, 3.0);
+    CHECK(synth.soundingVoices() == 0);
+    synth.noteOn(50);
+    CHECK(synth.soundingVoices() == 1);
+}
+
+TEST_CASE("a step may hold a chord, which poly mode plays", "[sequencer][poly][modern]") {
+    const auto play = [](Assign assign) {
+        auto synth = ringingSynth(assign);
+        Cpu::Step steps[2];
+        steps[0].note = 57;
+        steps[0].chord = {61, 64, 0};
+        steps[1].rest = true;
+        synth.cpu().setSequence(steps, 2);
+        synth.panel.seq = Cpu::Seq::Play;
+        render(synth, kLeadIn);
+        render(synth, 0.02);
+        const int voices = synth.soundingVoices();
+        const auto first = render(synth, 0.1);
+        return std::array<float, 4>{static_cast<float>(voices), tone(first, hertz(57)), tone(first, hertz(61)), tone(first, hertz(64))};
+    };
+    const auto poly = play(Assign::Poly);
+    CHECK(poly[0] == 3.0f);
+    CHECK(poly[1] > 0.02f);
+    CHECK(poly[2] > 0.5f * poly[1]);
+    CHECK(poly[3] > 0.5f * poly[1]);
+    const auto mono = play(Assign::Mono); // one voice: the step's note
+    CHECK(mono[0] == 1.0f);
+    CHECK(mono[1] > 0.02f);
+    CHECK(mono[2] < 0.1f * mono[1]);
+    CHECK(mono[3] < 0.1f * mono[1]);
+}
+
+TEST_CASE("a chord that is slid into moves its voices, and one with more notes gets more", "[sequencer][poly][modern]") {
+    auto synth = ringingSynth(Assign::Poly);
+    Cpu::Step steps[4];
+    steps[0].note = 57;
+    steps[0].chord = {64, 0, 0};
+    steps[1].note = 59;
+    steps[1].chord = {66, 69, 0};
+    steps[1].slide = true;
+    steps[2].note = 60;
+    steps[2].slide = true;
+    steps[3].rest = true;
+    synth.cpu().setSequence(steps, 4);
+    synth.panel.seq = Cpu::Seq::Play;
+    render(synth, kLeadIn);
+    render(synth, 0.1);
+    CHECK(synth.soundingVoices() == 2);
+    render(synth, 0.25);
+    CHECK(synth.soundingVoices() == 3);
+    const auto second = render(synth, 0.1);
+    CHECK(tone(second, hertz(59)) > 0.02f);
+    CHECK(tone(second, hertz(57)) < 0.2f * tone(second, hertz(59))); // moved on, not ringing out
+    render(synth, 0.15);
+    CHECK(synth.soundingVoices() == 1);
+    render(synth, 0.25);
+    CHECK(synth.soundingVoices() == 0);
+}
+
+TEST_CASE("loading in poly mode: keys held together are one step", "[sequencer][poly][modern]") {
+    const auto load = [](Assign assign) {
+        auto synth = ringingSynth(assign);
+        synth.panel.seq = Cpu::Seq::Load;
+        render(synth, 0.01);
+        synth.noteOn(60);
+        synth.noteOn(64);
+        synth.noteOn(67);
+        synth.noteOn(64); // again: nothing
+        synth.noteOff(60);
+        synth.noteOff(64);
+        synth.noteOff(67);
+        synth.noteOn(62);
+        synth.noteOff(62);
+        synth.panel.keyTranspose = true; // REST
+        render(synth, 0.01);
+        synth.panel.keyTranspose = false;
+        render(synth, 0.01);
+        synth.noteOn(65);
+        synth.noteOn(69);
+        synth.noteOff(65);
+        synth.noteOn(72); // 69 is still down: the same step
+        synth.noteOn(76);
+        synth.noteOn(79); // a fifth key: the step is full
+        synth.allNotesOff();
+        return synth;
+    };
+    auto poly = load(Assign::Poly);
+    REQUIRE(poly.cpu().sequenceLength() == 4);
+    CHECK(poly.cpu().step(0).note == 60);
+    CHECK(poly.cpu().step(0).chord == std::array<uint8_t, 3>{64, 67, 0});
+    CHECK(poly.cpu().step(1).note == 62);
+    CHECK(poly.cpu().step(1).chord == std::array<uint8_t, 3>{0, 0, 0});
+    CHECK(poly.cpu().step(2).rest);
+    CHECK(poly.cpu().step(3).note == 65);
+    CHECK(poly.cpu().step(3).chord == std::array<uint8_t, 3>{69, 72, 76});
+    auto mono = load(Assign::Mono); // as in the SH-101: a key, a step
+    CHECK(mono.cpu().sequenceLength() == 10);
+    CHECK(mono.cpu().step(1).note == 64);
+    CHECK(mono.cpu().step(1).chord == std::array<uint8_t, 3>{0, 0, 0});
+}

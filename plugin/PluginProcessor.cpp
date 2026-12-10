@@ -507,22 +507,30 @@ juce::AudioProcessorEditor* DonaldSH1010Processor::createEditor() { return new D
 // velocity. Without the "V" (before the steps had a velocity): four digits.
 juce::String DonaldSH1010Processor::encodeSteps(const Sequence& sequence) {
     if (sequence.length == 0) return {};
-    juce::String steps{"X"}; // flags, note, velocity, gate length, ratchet, chance
+    // "X": flags, note, velocity, gate length, ratchet, chance. "Y": and the three notes of the step's chord.
+    // A sequence without chords is written as "X", which the versions before the chords read too.
+    bool chords = false;
+    for (int i = 0; i < sequence.length; ++i)
+        for (const uint8_t more : sequence.steps[static_cast<size_t>(i)].chord) chords = chords || more != 0;
+    juce::String steps{chords ? "Y" : "X"};
     const auto hex = [](int value) { return juce::String::toHexString(value).paddedLeft('0', 2); };
     for (int i = 0; i < sequence.length; ++i) {
         const auto& step = sequence.steps[static_cast<size_t>(i)];
         steps << hex((step.rest ? 1 : 0) | (step.tie ? 2 : 0) | (step.slide ? 4 : 0)) << hex(step.note) << hex(step.velocity) << hex(step.gate) << hex(step.ratchet) << hex(step.chance);
+        if (chords)
+            for (const uint8_t more : step.chord) steps << hex(more);
     }
     return steps;
 }
 
 DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::String& text) {
     Sequence sequence;
-    const bool withMore = text.startsWithChar('X'); // older: 'W' without ratchet and chance, 'V' also without the gate length, or neither
+    const bool withChord = text.startsWithChar('Y');
+    const bool withMore = withChord || text.startsWithChar('X'); // older: 'W' without ratchet and chance, 'V' also without the gate length, or neither
     const bool withGate = withMore || text.startsWithChar('W');
     const bool withVelocity = withGate || text.startsWithChar('V');
     const juce::String steps = withVelocity ? text.substring(1) : text;
-    const int digits = withMore ? 12 : (withGate ? 8 : (withVelocity ? 6 : 4));
+    const int digits = withChord ? 18 : withMore ? 12 : (withGate ? 8 : (withVelocity ? 6 : 4));
     sequence.length = juce::jmin(steps.length() / digits, sh1010::Cpu::kMaxSteps);
     for (int i = 0; i < sequence.length; ++i) {
         const auto field = [&](int n) { return steps.substring(digits * i + 2 * n, digits * i + 2 * n + 2).getHexValue32(); };
@@ -531,6 +539,8 @@ DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::S
                                                   static_cast<uint8_t>(withVelocity ? juce::jlimit(1, 127, field(2)) : 127), (flags & 4) != 0,
                                                   static_cast<uint8_t>(withGate ? juce::jlimit(0, 100, field(3)) : 0),
                                                   static_cast<uint8_t>(withMore ? juce::jlimit(1, 4, field(4)) : 1), static_cast<uint8_t>(withMore ? juce::jlimit(0, 100, field(5)) : 100)};
+        if (withChord)
+            for (int n = 0; n < 3; ++n) sequence.steps[static_cast<size_t>(i)].chord[static_cast<size_t>(n)] = static_cast<uint8_t>(juce::jlimit(0, 127, field(6 + n)));
     }
     return sequence;
 }

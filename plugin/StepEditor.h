@@ -10,7 +10,8 @@ namespace sh1010plug {
 
 // The sequencer's steps laid out for editing, 24 or 32 to a page: the note of each
 // step (drag up and down), rest, tie and slide, its gate length and its
-// velocity. Not in the SH-101, where the steps can only be played in.
+// velocity, and the chord it holds for poly mode (a right click on the note).
+// Not in the SH-101, where the steps can only be played in.
 class StepEditor final : public juce::Component, private juce::Timer {
   public:
     // Steps to a page: 32 over the full width, 24 when it shares the row.
@@ -30,7 +31,12 @@ class StepEditor final : public juce::Component, private juce::Timer {
     enum class Zone { None, Note, Rest, Tie, Slide, Gate, Velocity, Ratchet, Chance };
     void setLength(int length);
     void toggle(int step, Zone zone);
-    void setNote(int step, int note);
+    void setNote(int step, int note); // its chord moves with it
+    // The chord of a step: up to three notes that sound with it in poly mode.
+    void addChordNote(int step, int note);
+    void removeChordNote(int step, int note);
+    void clearChord(int step);
+    void showChordMenu(int step);
     void setGate(int step, int percent);  // 0: the panel's GATE
     void setRatchet(int step, int count);  // 1..4 notes within the step
     void setChance(int step, int percent); // in how many of a hundred passes it sounds

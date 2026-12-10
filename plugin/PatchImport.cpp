@@ -122,7 +122,17 @@ ImportedPattern parseSh01aPattern(const juce::String& text) {
             sh1010::Cpu::Step step;
             step.rest = number(value.fromFirstOccurrenceOf("REST=", false, false)) != 0;
             step.tie = number(value.fromFirstOccurrenceOf("TIE=", false, false)) != 0;
-            if (value.contains("NOTE=")) step.note = static_cast<uint8_t>(juce::jlimit(0, 127, number(value.fromFirstOccurrenceOf("NOTE=", false, false))));
+            // The first note is the step's, up to three more are its chord (poly mode plays them).
+            int notes = 0;
+            for (auto rest = value; rest.contains("NOTE=") && notes < sh1010::Cpu::kStepNotes;) {
+                rest = rest.fromFirstOccurrenceOf("NOTE=", false, false);
+                const auto note = static_cast<uint8_t>(juce::jlimit(0, 127, number(rest)));
+                if (notes == 0)
+                    step.note = note;
+                else if (note != 0 && note != step.note)
+                    step.chord[static_cast<size_t>(notes - 1)] = note;
+                ++notes;
+            }
             steps[number(key.substring(5))] = step;
         }
     }

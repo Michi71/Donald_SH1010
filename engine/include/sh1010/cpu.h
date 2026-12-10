@@ -43,7 +43,10 @@ class Cpu {
         uint8_t gate = 0;       // not in the SH-101: its length in percent of the step; 0 takes the panel's
         uint8_t ratchet = 1;    // not in the SH-101: how often it sounds within its time, 1..4
         uint8_t chance = 100;   // not in the SH-101: in how many of a hundred passes it sounds at all
+        // Not in the SH-101: the keys that sound with the note in poly mode, 0 where there is none.
+        std::array<uint8_t, 3> chord{};
     };
+    static constexpr int kStepNotes = 4; // the note and its chord
 
     static constexpr int kMaxSteps = cal::kSequencerSteps;
 
@@ -57,6 +60,7 @@ class Cpu {
         arpRunning_ = false;
         clockReset_ = false;
         playPos_ = -1;
+        chordOpen_ = false;
         keyVelocity_ = sequencerVelocity_ = 127;
         if (seq_ == Seq::Load) seq_ = Seq::Off;
     }
@@ -106,6 +110,8 @@ class Cpu {
     // The HOLD button or the pedal. While loading, the same button is LEGATO.
     // Not in the SH-101: the arpeggio over several octaves, and how long a
     // sequencer step sounds (as a part of the step; the SH-101 has one half).
+    // Poly mode: keys that are down together while loading are one step, not one after the other.
+    void setChordLoad(bool on) { chordLoad_ = on; }
     void setArpOctaves(int octaves) { arpOctaves_ = octaves < 1 ? 1 : (octaves > 4 ? 4 : octaves); }
     void setGateLength(float fraction) { gateLength_ = fraction; }
     // How often the step that is playing sounds within its time, and the notes after the first.
@@ -116,7 +122,9 @@ class Cpu {
     }
     void ratchetRise() {
         gate_ = true;
+        joined_ = false;
         ++trigger_;
+        ++noteCount_;
     }
     void ratchetFall() { gate_ = false; }
     float gateLength() const {
@@ -138,7 +146,10 @@ class Cpu {
     void setKeyTransposeButton(bool down) {
         if (down == keyTransposeButton_) return;
         keyTransposeButton_ = down;
-        if (down && seq_ == Seq::Load) storeStep({0, true, false});
+        if (down && seq_ == Seq::Load) {
+            storeStep({0, true, false});
+            chordOpen_ = false;
+        }
     }
 
     // ---- Keyboard ---------------------------------------------------------
@@ -164,8 +175,22 @@ class Cpu {
         active_.set(static_cast<size_t>(key));
         orderAdd(key);
 
-        if (seq_ == Seq::Load)
-            storeStep({static_cast<uint8_t>(clampNote(key + 12 * transpose_)), false, hold_, keyVelocity_});
+        if (seq_ == Seq::Load) {
+            const auto note = static_cast<uint8_t>(clampNote(key + 12 * transpose_));
+            if (chordLoad_ && chordOpen_ && !firstKey && loadPos_ > 0) { // another key of the step that was just loaded
+                auto& step = steps_[static_cast<size_t>(loadPos_ - 1)];
+                for (auto& more : step.chord)
+                    if (more == 0 && note != 0 && note != step.note) {
+                        more = note;
+                        break;
+                    } else if (more == note) {
+                        break;
+                    }
+            } else {
+                storeStep({note, false, hold_, keyVelocity_});
+                chordOpen_ = seq_ == Seq::Load;
+            }
+        }
 
         if (gateTrig_ == GateTrig::Lfo || arpOn()) clockReset_ = true;
         startArpOrPlayNormally(true);
@@ -174,6 +199,7 @@ class Cpu {
     void keyUp(int key) {
         if (key < 0 || key > 127 || !physical_[static_cast<size_t>(key)]) return;
         physical_.reset(static_cast<size_t>(key));
+        if (physical_.none()) chordOpen_ = false; // the next key is the next step
         if (!active_[static_cast<size_t>(key)] || holding()) return;
         active_.reset(static_cast<size_t>(key));
         orderRemove(key);
@@ -182,6 +208,7 @@ class Cpu {
 
     void allKeysUp() {
         physical_.reset();
+        chordOpen_ = false;
         if (holding()) return;
         active_.reset();
         orderCount_ = 0;
@@ -212,8 +239,10 @@ class Cpu {
             sequencerNote_ = step.note;
             sequencerVelocity_ = step.velocity;
             fromSequencer_ = true;
+            joined_ = legato;
             gate_ = true;
             if (!slid) ++trigger_;
+            ++noteCount_;
             return;
         }
         if (arpRunning_) {
@@ -223,8 +252,10 @@ class Cpu {
             currentKey_ = key;
             fromSequencer_ = false;
             glide_ = portamento_ == Portamento::On;
+            joined_ = false;
             gate_ = true;
             ++trigger_;
+            ++noteCount_;
         }
     }
 
@@ -249,6 +280,12 @@ class Cpu {
     bool gate() const { return gate_; }
     // Counts the notes that start: the envelope restarts on each in GATE+TRIG.
     uint32_t triggerCount() const { return trigger_; }
+    // Counts every note that begins, also one that glides in without a trigger: poly mode gives each its voices.
+    uint32_t noteCount() const { return noteCount_; }
+    // Whether that note was joined to the one before (tied or slid) rather than begun anew.
+    bool joined() const { return joined_; }
+    // Whether the sequencer has the voice; its step is step(playPosition()).
+    bool fromSequencer() const { return fromSequencer_; }
     // Whether the portamento circuit is switched in for the current note.
     bool glide() const { return glide_; }
     // The six bits the processor sends to the D/A converter on every clock:
@@ -277,6 +314,8 @@ class Cpu {
             steps_[static_cast<size_t>(i)] = steps[i];
             auto& step = steps_[static_cast<size_t>(i)];
             if (step.note > 127) step.note = 127; // a damaged state may hold anything
+            for (auto& more : step.chord)
+                if (more > 127) more = 0;
             if (step.ratchet < 1) step.ratchet = 1;
             if (step.ratchet > 4) step.ratchet = 4;
             if (step.chance > 100) step.chance = 100;
@@ -425,6 +464,10 @@ class Cpu {
         const bool legato = gate_;
         if (key != currentKey_ || fromSequencer_ || !legato)
             glide_ = portamento_ == Portamento::On || (portamento_ == Portamento::Auto && legato);
+        if (keyPressed || key != currentKey_ || !legato) {
+            joined_ = false;
+            ++noteCount_;
+        }
         currentKey_ = key;
         fromSequencer_ = false;
         gate_ = true;
@@ -481,6 +524,10 @@ class Cpu {
     Seq seq_ = Seq::Off;
     int transpose_ = 0;
     bool hold_ = false;
+    bool chordLoad_ = false;
+    bool chordOpen_ = false; // loading: the step just stored takes the keys that follow while one is down
+    bool joined_ = false;
+    uint32_t noteCount_ = 0;
     bool keyTransposeButton_ = false;
 
     std::bitset<128> physical_; // keys held down

@@ -211,6 +211,9 @@ class Synth {
         clockHigh_ = false;
         pendingRise_ = pendingFall_ = false;
         lastTrigger_ = cpu_.triggerCount();
+        lastNote_ = cpu_.noteCount();
+        keysToLine_ = lineToVoices_ = lineGate_ = false;
+        lineCount_ = 0;
         bender_ = 0.0f;
         modLever_ = 0.0f;
         pressureTarget_ = pressure_ = 0.0f;
@@ -244,22 +247,23 @@ class Synth {
         applyButtons();
         lastChannel_ = static_cast<size_t>(std::clamp(channel, 0, 15));
         if (panel.lfoKeyTrigger && cpu_.seq() != Cpu::Seq::Play) lfoRestart_ = true;
-        if (assign_ == Assign::Poly) {
-            polyOn(note, velocity);
-            return;
-        }
-        cpu_.keyDown(note, static_cast<int>(std::lround(std::clamp(velocity, 0.0f, 1.0f) * 127.0f)));
+        const bool sets = panel.keyTranspose && cpu_.seq() != Cpu::Seq::Load; // the key sets the transposition and is not played
+        // In poly mode the processor reads the keys only where it has a use for them: for the arpeggio, for
+        // a step being loaded, for KEY TRANSPOSE; else they go to the voices alone, as they always did.
+        const bool poly = assign_ == Assign::Poly;
+        if (!poly || keysToLine_ || sets || cpu_.seq() != Cpu::Seq::Off)
+            cpu_.keyDown(note, static_cast<int>(std::lround(std::clamp(velocity, 0.0f, 1.0f) * 127.0f)));
+        if (poly && !keysToLine_ && !sets) polyOn(note, velocity);
     }
     void noteOff(int note) {
         applyButtons();
-        if (assign_ == Assign::Poly)
-            polyOff(note);
-        else
-            cpu_.keyUp(note);
+        if (assign_ == Assign::Poly) polyOff(note);
+        cpu_.keyUp(note);
     }
     void allNotesOff() {
         cpu_.allKeysUp();
-        for (auto& voice : voices_) voice.gate = voice.held = false;
+        for (auto& voice : voices_) voice.gate = voice.held = voice.line = false;
+        lineCount_ = 0;
     }
     // The bender lever sideways, -1..1.
     void setBender(float position) { bender_ = std::clamp(position, -1.0f, 1.0f); }
@@ -393,6 +397,7 @@ class Synth {
         // Poly mode only
         int key = -1;
         bool held = false; // the key is down (the gate may outlast it with HOLD)
+        bool line = false; // played by the sequencer or the arpeggio, not by a key
         uint32_t age = 0;
 
         bool idle() const { return !gate && env.level() <= 0.0f && gateLevel < 1.0e-4f; }
@@ -410,9 +415,7 @@ class Synth {
         if (pick == nullptr)
             for (size_t i = 0; i < count; ++i)
                 if (!voices_[i].gate && (pick == nullptr || voices_[i].age < pick->age)) pick = &voices_[i]; // the one silent longest
-        if (pick == nullptr)
-            for (size_t i = 0; i < count; ++i)
-                if (pick == nullptr || voices_[i].age < pick->age) pick = &voices_[i]; // or the oldest note
+        if (pick == nullptr) pick = oldestVoice(false);
         pick->retrigger = pick->gate;
         pick->key = note;
         pick->target = pitch;
@@ -420,8 +423,100 @@ class Synth {
         pick->velocity = velocity;
         pick->channel = lastChannel_;
         pick->pan = 0.0f;
+        pick->detune = 0.0f;
+        pick->line = false;
         pick->gate = pick->held = true;
         pick->age = ++age_;
+    }
+    // The voice a new note takes when none is free: the oldest of its own kind (the keys' or the line's), so
+    // that neither silences the other while it has voices of its own; then the oldest of all.
+    Voice* oldestVoice(bool line) {
+        const auto count = static_cast<size_t>(polyVoices_);
+        Voice* pick = nullptr;
+        for (size_t i = 0; i < count; ++i)
+            if (voices_[i].line == line && (pick == nullptr || voices_[i].age < pick->age)) pick = &voices_[i];
+        if (pick == nullptr)
+            for (size_t i = 0; i < count; ++i)
+                if (pick == nullptr || voices_[i].age < pick->age) pick = &voices_[i];
+        return pick;
+    }
+
+    // ---- Poly mode: what the sequencer and the arpeggio play goes to voices of its own, so that every note
+    // rings out while the next ones sound, and the keys play along on the voices that are left.
+    size_t lineOn(int pitch, float velocity, bool glide) {
+        const auto count = static_cast<size_t>(polyVoices_);
+        Voice* pick = nullptr;
+        for (size_t i = 0; i < count; ++i)
+            if (!voices_[i].gate && (pick == nullptr || voices_[i].age < pick->age)) pick = &voices_[i]; // the one silent longest
+        if (pick == nullptr) pick = oldestVoice(true);
+        pick->retrigger = pick->gate;
+        pick->key = -1;
+        pick->held = false;
+        pick->line = true;
+        pick->target = pitch;
+        pick->glide = glide;
+        pick->velocity = velocity;
+        pick->channel = lastChannel_;
+        pick->pan = 0.0f;
+        pick->detune = 0.0f;
+        pick->gate = true;
+        pick->age = ++age_;
+        return static_cast<size_t>(pick - voices_.data());
+    }
+    void lineOff() {
+        for (auto& voice : voices_)
+            if (voice.line && voice.gate) {
+                voice.gate = false;
+                voice.age = ++age_;
+            }
+        lineCount_ = 0;
+    }
+    void playLine() {
+        const uint32_t count = cpu_.noteCount();
+        const uint32_t trigger = cpu_.triggerCount();
+        const bool begins = count != lastNote_;
+        const bool retrigger = trigger != lastTrigger_ && panel.gateTrig == Cpu::GateTrig::GateTrig;
+        lastNote_ = count;
+        lastTrigger_ = trigger;
+        if (!cpu_.gate()) {
+            if (lineCount_ > 0 || lineGate_) lineOff();
+            lineGate_ = false;
+            return;
+        }
+        lineGate_ = true;
+        if (!begins) return;
+        // The notes of what begins: a sequencer step may hold a chord.
+        std::array<int, Cpu::kStepNotes> notes{};
+        size_t wanted = 0;
+        notes[wanted++] = cpu_.note();
+        if (cpu_.fromSequencer() && cpu_.playPosition() >= 0)
+            for (const uint8_t more : cpu_.step(cpu_.playPosition()).chord)
+                if (more != 0) notes[wanted++] = more;
+        const float velocity = static_cast<float>(cpu_.velocity()) * (1.0f / 127.0f);
+        std::array<size_t, Cpu::kStepNotes> now{};
+        if (cpu_.joined()) { // tied or slid: the voices that sound move on
+            size_t kept = 0;
+            for (size_t i = 0; i < lineCount_; ++i) {
+                auto& voice = voices_[lineVoice_[i]];
+                if (!(voice.line && voice.gate)) continue; // a key took it
+                if (kept < wanted) {
+                    voice.target = notes[kept];
+                    voice.glide = cpu_.glide();
+                    voice.velocity = velocity;
+                    if (retrigger) voice.retrigger = true;
+                    now[kept++] = lineVoice_[i];
+                } else {
+                    voice.gate = false;
+                    voice.age = ++age_;
+                }
+            }
+            for (size_t i = kept; i < wanted; ++i) now[i] = lineOn(notes[i], velocity, cpu_.glide());
+        } else {
+            lineOff(); // what sounded rings out
+            for (size_t i = 0; i < wanted; ++i) now[i] = lineOn(notes[i], velocity, cpu_.glide());
+        }
+        lineVoice_ = now;
+        lineCount_ = wanted;
     }
     void polyOff(int note) {
         for (auto& voice : voices_) {
@@ -442,6 +537,7 @@ class Synth {
             assign_ = panel.assign;
             polyVoices_ = polyVoices;
         }
+        cpu_.setChordLoad(assign_ == Assign::Poly);
         cpu_.setArpOctaves(panel.arpOctaves);
         cpu_.setGateLength(panel.gateLength);
         cpu_.setGateTrig(panel.gateTrig);
@@ -457,9 +553,28 @@ class Synth {
         cpu_.setArp(panel.arp);
         cpu_.setHold(panel.hold || pedal_);
         cpu_.setKeyTransposeButton(panel.keyTranspose);
+        // Poly mode: the sequencer's steps and the arpeggio's notes go to the voices (see playLine). The
+        // arpeggio takes the keys with it; over a playing sequence they sound themselves.
+        const bool poly = assign_ == Assign::Poly;
+        const bool keysToLine = poly && cpu_.arp() != Cpu::Arp::Off && cpu_.seq() == Cpu::Seq::Off;
+        const bool lineToVoices = keysToLine || (poly && cpu_.seq() == Cpu::Seq::Play);
+        if (keysToLine && !keysToLine_) // the keys that sound belong to the arpeggio now
+            for (auto& voice : voices_)
+                if (!voice.line && voice.gate) {
+                    voice.gate = voice.held = false;
+                    voice.age = ++age_;
+                }
+        if (lineToVoices != lineToVoices_) {
+            if (!lineToVoices) lineOff();
+            lastNote_ = cpu_.noteCount() - (lineToVoices && cpu_.gate() ? 1u : 0u); // a note that sounds already is taken up
+            lastTrigger_ = cpu_.triggerCount();
+            lineGate_ = false;
+        }
+        keysToLine_ = keysToLine;
+        lineToVoices_ = lineToVoices;
         if (assign_ == Assign::Poly && !(panel.hold || pedal_)) // HOLD let go: the released keys end
             for (auto& voice : voices_)
-                if (voice.gate && !voice.held) {
+                if (voice.gate && !voice.held && !voice.line) {
                     voice.gate = false;
                     voice.age = ++age_;
                 }
@@ -543,7 +658,10 @@ class Synth {
 
     // Where the voices take pitch and gate from, by assign mode.
     void assignVoices() {
-        if (assign_ == Assign::Poly) return; // set by the keys
+        if (assign_ == Assign::Poly) { // set by the keys, and by the sequencer or the arpeggio when they run
+            if (lineToVoices_) playLine();
+            return;
+        }
         const bool gate = cpu_.gate();
         const uint32_t trigger = cpu_.triggerCount();
         const bool retrigger = trigger != lastTrigger_ && panel.gateTrig == Cpu::GateTrig::GateTrig;
@@ -892,6 +1010,10 @@ class Synth {
     float drive_ = 0.0f, driveDc_ = 0.0f, voiceGain_ = 1.0f;
     bool pedal_ = false;
     Assign assign_ = Assign::Mono;
+    bool keysToLine_ = false, lineToVoices_ = false, lineGate_ = false;
+    std::array<size_t, Cpu::kStepNotes> lineVoice_{};
+    size_t lineCount_ = 0;
+    uint32_t lastNote_ = 0;
     uint32_t age_ = 0;
 
     double glide_ = 1.0;
