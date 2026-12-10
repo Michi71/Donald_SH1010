@@ -22,6 +22,7 @@ const juce::Identifier kCurrentPatternProperty{"currentPattern"};
 const juce::Identifier kVersionProperty{"stateVersion"};
 // 2: the VCO range gained 64' and 32' below 16'.
 constexpr int kStateVersion = 2;
+const char* const kPatchFileTag = "SH1010Patch";
 
 // A value of a patch with as few digits as read back to the very same float.
 juce::String exactText(float value) {
@@ -60,6 +61,8 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     chorus_.prepare(44100.0);
     ensemble_.prepare(44100.0);
     delay_.prepare(44100.0);
+    modEffect_.prepare(44100.0);
+    reverb_.prepare(44100.0);
     // Every slot starts as the panel's defaults, the first ones as the factory patches.
     const auto& factory = sh1010plug::factoryPresets();
     for (size_t slot = 0; slot < patches_.size(); ++slot) {
@@ -132,6 +135,60 @@ void DonaldSH1010Processor::changeProgramName(int index, const juce::String& nam
     const juce::ScopedLock lock(memoryLock_);
     patchNames_[static_cast<size_t>(index)] = name.trim();
     memoryRevision_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void DonaldSH1010Processor::restoreFactoryPatch(int index) {
+    if (index < 0 || index >= kMemorySlots) return;
+    const auto& factory = sh1010plug::factoryPresets();
+    const auto slot = static_cast<size_t>(index);
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        patches_[slot] = factoryPatch(slot);
+        patchNames_[slot] = slot < factory.size() ? juce::String(factory[slot].name) : juce::String();
+        memoryRevision_.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (index == currentPatch()) selectPatch(index);
+}
+
+void DonaldSH1010Processor::restoreFactoryPatches() {
+    for (int index = 0; index < kMemorySlots; ++index) restoreFactoryPatch(index);
+}
+
+// <SH1010Patch name="..."><P id="vcfFreq" v="0.5"/>...</SH1010Patch>: by the parameters' names, so that a file
+// outlives a change of their order, and holds none but those of a patch.
+juce::String DonaldSH1010Processor::patchFileText() const {
+    juce::XmlElement xml(kPatchFileTag);
+    xml.setAttribute("name", patchName(currentPatch()));
+    const auto values = panelValues();
+    for (size_t i = 0; i < values.size(); ++i) {
+        auto* entry = xml.createNewChildElement("P");
+        entry->setAttribute("id", sh1010plug::kPatchParameters[i]);
+        entry->setAttribute("v", exactText(values[i]));
+    }
+    return xml.toString();
+}
+
+bool DonaldSH1010Processor::loadPatchFileText(const juce::String& text, int index) {
+    if (index < 0 || index >= kMemorySlots) return false;
+    const auto xml = juce::parseXML(text);
+    if (xml == nullptr || !xml->hasTagName(kPatchFileTag)) return false;
+    auto values = defaultPatch(); // what the file does not name stays at its default
+    int known = 0;
+    for (const auto* entry : xml->getChildWithTagNameIterator("P"))
+        for (size_t i = 0; i < values.size(); ++i)
+            if (entry->getStringAttribute("id") == sh1010plug::kPatchParameters[i]) {
+                if (const float value = entry->getStringAttribute("v").getFloatValue(); std::isfinite(value)) values[i] = value;
+                ++known;
+            }
+    if (known == 0) return false;
+    {
+        const juce::ScopedLock lock(memoryLock_);
+        patches_[static_cast<size_t>(index)] = values;
+        patchNames_[static_cast<size_t>(index)] = xml->getStringAttribute("name").trim().substring(0, 40);
+        memoryRevision_.fetch_add(1, std::memory_order_relaxed);
+    }
+    selectPatch(index); // out-of-range values are brought within the parameters' ranges here
+    return true;
 }
 
 void DonaldSH1010Processor::setSequence(const Sequence& sequence) {
@@ -242,6 +299,8 @@ void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock
     chorus_.prepare(sampleRate);
     ensemble_.prepare(sampleRate);
     delay_.prepare(sampleRate);
+    modEffect_.prepare(sampleRate);
+    reverb_.prepare(sampleRate);
     scratch_.setSize(3, juce::jmax(kScratchSamples, samplesPerBlock)); // processBlock never makes it larger
     keyboardState.reset();
 }
@@ -394,15 +453,17 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         if (count > position) synth_.render(out + position, count - position, side + position);
 
         // Two channels: DOUBLING makes them of the one voice, the unison's width
-        // lies between them, then chorus and delay. A single output gets their sum.
+        // lies between them, then phaser or flanger, chorus, delay and reverb. A single output gets their sum.
         doubling_.process(out, out, right, count, reader_.doubling());
         for (int i = 0; i < count; ++i) {
             out[i] += side[i];
             right[i] -= side[i];
         }
+        modEffect_.process(out, right, count, reader_.modFx(), reader_.modFxRate(), reader_.modFxDepth(), reader_.modFxFeedback());
         chorus_.process(out, right, count, chorus < 4 ? chorus : 0);
         ensemble_.process(out, right, count, chorus == 4);
         delay_.process(out, right, count, delaySeconds, reader_.delayFeedback(), reader_.delayMix());
+        reverb_.process(out, right, count, reader_.reverbDecay(), reader_.reverbDamp(), reader_.reverbMix());
         if (numChannels == 1)
             for (int i = 0; i < count; ++i) out[i] = 0.5f * (out[i] + right[i]);
         start += count;

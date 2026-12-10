@@ -105,8 +105,11 @@ instrument described above.
   (bass, lead, several voices, arpeggio/sequencer and effects); 1-1 is the
   panel's default sound, banks 5 to 8 are free. They were written for this
   instrument, none is taken from another one's sound bank. WRITE overwrites
-  them like any slot; a patch keeps its name when it is stored elsewhere,
-  and the host can rename a program.
+  them like any slot; a patch keeps its name when it is stored elsewhere.
+- **MENU** beside the patch: rename the selected patch (the host can do so
+  too), set it or all 64 back to what the instrument came with, save the
+  panel as a patch file (`.sh1010`, the parameters by name) and load such a
+  file into the selected slot.
 - **ASSIGN:** mono, unison (four detuned voices on the key), poly (four
   voices; the keys go to the voices directly, so arpeggio, sequencer and key
   transpose rest, HOLD sustains) and chord (voices 2 to 4, each with its
@@ -194,6 +197,10 @@ it is heard until it is switched in or turned up.
 - **UNI WIDTH:** the unison's voices spread between left and right. The
   overdrive works on the sum of the voices, so the width closes as DRIVE
   comes up.
+- **PHASER / FLANGER:** one of the two, before the chorus. The phaser is
+  six all-pass stages swept between 200 Hz and 4 kHz, the flanger a delay
+  swept between half a millisecond and seven; RATE runs from 0.05 to 8 Hz,
+  and the right channel's sweep runs a quarter turn behind the left one's.
 - **CHORUS / ENSEMBLE:** a stereo chorus in three settings, or the
   ensemble of a string machine: three delay lines swept by a quick and a
   slow oscillator, 120 degrees apart, after the author's model of the
@@ -202,6 +209,10 @@ it is heard until it is switched in or turned up.
   30 Hz) on the pitch, the cutoff and the pulse width.
 - **DELAY:** a stereo delay of 20 ms to 1.5 s, or a note value of the tempo
   (the own TEMPO, or the host's).
+- **REVERB:** behind the delay, the last in the row. Eight delay lines feed
+  one another; DECAY sets the time in which a low tone dies away (0.3 to
+  12 s), DAMP how much sooner the highs do, MIX the reverb beside the dry
+  signal. Like the other effects it leaves the signal untouched when off.
 - **MPE:** on the MIDI channels above the first, pitch bend (48 semitones),
   pressure and controller 74 belong to the single note. Pressure works
   through AT > VCF and AT > VCA, controller 74 moves the cutoff by three

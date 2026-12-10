@@ -223,6 +223,9 @@ void DonaldSH1010Editor::buildTitle() {
     writePatch_.setTooltip("Store the panel in the selected patch");
     writePatch_.onClick = [this] { processor_.writePatch(patchSlot_.getSelectedId() - 1); };
     put(writePatch_, 62);
+    patchMenu_.setTooltip("Rename the patch, restore the factory patches, save or load a patch file");
+    patchMenu_.onClick = [this] { showPatchMenu(); };
+    put(patchMenu_, 56);
     x += 14;
     label("PATTERN", 60);
     patternSlot_.addItemList(slots, 1);
@@ -401,6 +404,12 @@ void DonaldSH1010Editor::buildLayers() {
     beginSection("DOUBLING");
     place(knob(id::doubling, "DOUBLING"), kKnob + 10);
     endSection();
+    beginSection("PHASER / FLANGER");
+    place(slide(id::modFx, "MODE", {"OFF", "PHASER", "FLANGER"}), 96);
+    place(knob(id::modFxRate, "RATE"), kKnob);
+    place(knob(id::modFxDepth, "DEPTH"), kKnob);
+    place(knob(id::modFxFeedback, "FEEDBACK"), kKnob);
+    endSection();
     beginSection("CHORUS / ENSEMBLE");
     place(slide(id::chorus, "MODE", {"OFF", "I", "II", "I+II", "ENSEMBLE"}), 130);
     endSection();
@@ -409,6 +418,11 @@ void DonaldSH1010Editor::buildLayers() {
     place(slide(id::delaySync, "SYNC", {"OFF", "1/4", "1/8.", "1/8", "1/8T", "1/16"}), 70);
     place(knob(id::delayFeedback, "FEEDBACK"), kKnob);
     place(knob(id::delayMix, "MIX"), kKnob);
+    endSection();
+    beginSection("REVERB");
+    place(knob(id::reverbDecay, "DECAY"), kKnob);
+    place(knob(id::reverbDamp, "DAMP"), kKnob);
+    place(knob(id::reverbMix, "MIX"), kKnob);
     endSection(rest());
 }
 
@@ -456,6 +470,61 @@ void DonaldSH1010Editor::chooseTuning() {
                                            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Tuning",
                                                                                   file.getFileName() + " is not a scale of the Scala format.");
                                    });
+    });
+}
+
+void DonaldSH1010Editor::showPatchMenu() {
+    const int slot = patchSlot_.getSelectedId() - 1;
+    juce::PopupMenu menu;
+    menu.addItem(1, "Rename " + DonaldSH1010Processor::slotName(slot) + " ...");
+    menu.addItem(2, "Restore the factory patch of " + DonaldSH1010Processor::slotName(slot));
+    menu.addItem(3, "Restore all factory patches ...");
+    menu.addSeparator();
+    menu.addItem(4, "Save the panel as a patch file ...");
+    menu.addItem(5, "Load a patch file into " + DonaldSH1010Processor::slotName(slot) + " ...");
+    const juce::Component::SafePointer<DonaldSH1010Editor> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(patchMenu_), [this, safe, slot](int choice) {
+        if (safe == nullptr) return;
+        if (choice == 1) {
+            auto* window = new juce::AlertWindow("Rename " + DonaldSH1010Processor::slotName(slot), {}, juce::MessageBoxIconType::NoIcon, this);
+            window->addTextEditor("name", processor_.patchName(slot));
+            window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+            window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+            window->enterModalState(true, juce::ModalCallbackFunction::create([safe, window, slot](int result) {
+                                        if (result == 1 && safe != nullptr) safe->processor_.changeProgramName(slot, window->getTextEditorContents("name").substring(0, 40));
+                                    }),
+                                    true);
+        } else if (choice == 2) {
+            processor_.restoreFactoryPatch(slot);
+        } else if (choice == 3) {
+            auto* window = new juce::AlertWindow("Restore all factory patches", "All 64 patches are set back to the ones the instrument came with. Patches of your own are lost.",
+                                                 juce::MessageBoxIconType::WarningIcon, this);
+            window->addButton("Restore", 1);
+            window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+            window->enterModalState(true, juce::ModalCallbackFunction::create([safe](int result) {
+                                        if (result == 1 && safe != nullptr) safe->processor_.restoreFactoryPatches();
+                                    }),
+                                    true);
+        } else if (choice == 4) {
+            const auto name = processor_.patchName(slot).isEmpty() ? DonaldSH1010Processor::slotName(slot) : processor_.patchName(slot);
+            patchChooser_ = std::make_unique<juce::FileChooser>("Save the panel as a patch file", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(juce::File::createLegalFileName(name) + ".sh1010"), "*.sh1010");
+            patchChooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                                       [this](const juce::FileChooser& chooser) {
+                                           const auto file = chooser.getResult();
+                                           if (file == juce::File()) return; // cancelled
+                                           if (!file.withFileExtension("sh1010").replaceWithText(processor_.patchFileText()))
+                                               juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Patch", file.getFileName() + " could not be written.");
+                                       });
+        } else if (choice == 5) {
+            patchChooser_ = std::make_unique<juce::FileChooser>("Load a patch file", juce::File(), "*.sh1010");
+            patchChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                       [this, slot](const juce::FileChooser& chooser) {
+                                           const auto file = chooser.getResult();
+                                           if (!file.existsAsFile()) return; // cancelled
+                                           if (!processor_.loadPatchFileText(smallFileText(file), slot))
+                                               juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Patch", file.getFileName() + " is not a patch file of this instrument.");
+                                       });
+        }
     });
 }
 

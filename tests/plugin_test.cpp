@@ -61,7 +61,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 91);
+    CHECK(ids.size() == 98);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -842,4 +842,80 @@ TEST_CASE("a pattern file with numbers too long to hold is read without harm", "
     CHECK(pattern.steps[0].note == 127);
     CHECK(pattern.steps[1].rest);
     CHECK_FALSE(sh1010plug::parseSh01aPatch("VCF FREQ\t= " + digits + "\n").valid());
+}
+
+TEST_CASE("phaser, flanger and reverb change the sound only when they are switched on", "[plugin][modern]") {
+    const auto play = [](int modFx, float reverbMix) {
+        DonaldSH1010Processor p;
+        setChoice(p, sh1010plug::id::modFx, modFx);
+        p.apvts.getParameter(sh1010plug::id::reverbMix)->setValueNotifyingHost(reverbMix);
+        p.apvts.getParameter(sh1010plug::id::envR)->setValueNotifyingHost(0.0f);
+        p.prepareToPlay(48000.0, 512);
+        juce::AudioBuffer<float> buffer(2, 512);
+        std::vector<float> out;
+        for (int block = 0; block < 120; ++block) {
+            juce::MidiBuffer midi;
+            if (block == 0) midi.addEvent(juce::MidiMessage::noteOn(1, 57, 0.8f), 0);
+            if (block == 40) midi.addEvent(juce::MidiMessage::noteOff(1, 57), 0);
+            buffer.clear();
+            p.processBlock(buffer, midi);
+            for (int channel = 0; channel < 2; ++channel) out.insert(out.end(), buffer.getReadPointer(channel), buffer.getReadPointer(channel) + 512);
+        }
+        return out;
+    };
+    const auto level = [](const std::vector<float>& out, size_t fromBlock) {
+        float peak = 0.0f;
+        for (size_t i = fromBlock * 1024; i < out.size(); ++i) peak = std::max(peak, std::abs(out[i]));
+        return peak;
+    };
+    const auto plain = play(0, 0.0f);
+    CHECK(play(0, 0.0f) == plain);
+    CHECK(level(plain, 100) < 1.0e-3f); // the key is up, the voice has died away
+    const auto phaser = play(1, 0.0f), flanger = play(2, 0.0f), reverb = play(0, 0.5f);
+    CHECK(phaser != plain);
+    CHECK(flanger != plain);
+    CHECK(flanger != phaser);
+    CHECK(level(reverb, 100) > 0.002f); // the room rings on
+    for (const auto* out : {&phaser, &flanger, &reverb}) CHECK(level(*out, 0) < 1.0f);
+}
+
+TEST_CASE("a patch is renamed, saved as a file, loaded into another slot and set back to the factory's", "[plugin][memory]") {
+    DonaldSH1010Processor a;
+    a.selectPatch(9);
+    a.changeProgramName(9, "  My Lead  ");
+    CHECK(a.getProgramName(9) == "2-2 My Lead");
+    a.apvts.getParameter(sh1010plug::id::vcfFreq)->setValueNotifyingHost(0.123456f);
+    setChoice(a, sh1010plug::id::modFx, 2);
+    const float cutoff = a.apvts.getRawParameterValue(sh1010plug::id::vcfFreq)->load();
+    const auto text = a.patchFileText(); // the panel, not what the slot holds
+
+    DonaldSH1010Processor b;
+    const int revision = b.memoryRevision();
+    CHECK_FALSE(b.loadPatchFileText("not a patch", 20));
+    CHECK_FALSE(b.loadPatchFileText("<SH1010Patch name=\"x\"><P id=\"nothing\" v=\"1\"/></SH1010Patch>", 20));
+    CHECK_FALSE(b.loadPatchFileText(text, 64));
+    CHECK(b.memoryRevision() == revision);
+    REQUIRE(b.loadPatchFileText(text, 20));
+    CHECK(b.currentPatch() == 20);
+    CHECK(b.getProgramName(20) == "3-5 My Lead");
+    CHECK(b.apvts.getRawParameterValue(sh1010plug::id::vcfFreq)->load() == cutoff);
+    CHECK(choice(b, sh1010plug::id::modFx) == 2);
+    b.selectPatch(0);
+    b.selectPatch(20); // it is in the slot, not only on the panel
+    CHECK(choice(b, sh1010plug::id::modFx) == 2);
+
+    // A file with values that are no numbers or out of range leaves the panel whole.
+    REQUIRE(b.loadPatchFileText("<SH1010Patch name=\"odd\"><P id=\"vcfFreq\" v=\"nan\"/><P id=\"vcfRes\" v=\"1e9\"/><P id=\"modFx\" v=\"77\"/></SH1010Patch>", 21));
+    for (auto* parameter : b.getParameters()) CHECK(std::isfinite(parameter->getValue()));
+    CHECK(b.apvts.getRawParameterValue(sh1010plug::id::vcfRes)->load() <= 1.0f);
+    CHECK(choice(b, sh1010plug::id::modFx) == 2);
+
+    // Back to the factory: a slot of the first four banks gets its patch and name, another one the defaults.
+    a.writePatch(9);
+    a.restoreFactoryPatch(9);
+    CHECK(a.getProgramName(9) == "2-2 Square Lead");
+    CHECK(choice(a, sh1010plug::id::modFx) == 0); // the selected slot sets the panel
+    b.restoreFactoryPatches();
+    CHECK(b.getProgramName(20) == "3-5 " + juce::String(sh1010plug::factoryPresets()[20].name));
+    CHECK(b.getProgramName(40) == "6-1");
 }

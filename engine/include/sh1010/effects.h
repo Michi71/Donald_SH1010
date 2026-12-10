@@ -255,4 +255,200 @@ class Delay {
     float low_[2] = {0.0f, 0.0f};
 };
 
+// Not in the SH-101: a phaser or a flanger, one at a time, on the two
+// channels. The phaser is six all-pass stages whose corner an oscillator
+// sweeps between 200 Hz and 4 kHz; the flanger a delay swept between half a
+// millisecond and seven. The right channel's oscillator runs a quarter turn
+// behind the left one's. Off, it passes the signal untouched.
+class ModEffect {
+  public:
+    void prepare(double sampleRate) {
+        fs_ = sampleRate;
+        size_t size = 1;
+        while (static_cast<double>(size) < 0.012 * sampleRate + 8.0) size <<= 1;
+        for (auto& line : lines_) line.assign(size, 0.0f);
+        mask_ = size - 1;
+        glide_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.02 * sampleRate)));
+        reset();
+    }
+
+    void reset() {
+        for (auto& line : lines_) std::fill(line.begin(), line.end(), 0.0f);
+        for (auto& channel : stages_) channel.fill(0.0f);
+        last_[0] = last_[1] = 0.0f;
+        write_ = 0;
+        phase_ = 0.0;
+        mix_ = 0.0f;
+        active_ = false;
+    }
+
+    // mode: 0 off, 1 phaser, 2 flanger; rate, depth and feedback 0..1.
+    void process(float* left, float* right, int numSamples, int mode, float rate, float depth, float feedback) {
+        if (mode <= 0 && mix_ < 1.0e-4f) {
+            if (active_) reset();
+            return;
+        }
+        active_ = true;
+        if (mode > 0) mode_ = mode; // while it fades out it stays what it was
+        const float target = mode > 0 ? 1.0f : 0.0f;
+        const double step = 0.05 * std::pow(160.0, static_cast<double>(std::clamp(rate, 0.0f, 1.0f))) / fs_; // 0.05..8 Hz
+        const float amount = std::clamp(depth, 0.0f, 1.0f);
+        const float back = 0.75f * std::clamp(feedback, 0.0f, 1.0f);
+        float* io[2] = {left, right};
+        for (int i = 0; i < numSamples; ++i) {
+            mix_ += (target - mix_) * glide_;
+            phase_ += step;
+            if (phase_ >= 1.0) phase_ -= 1.0;
+            for (size_t c = 0; c < 2; ++c) {
+                double turn = phase_ + 0.25 * static_cast<double>(c);
+                if (turn >= 1.0) turn -= 1.0;
+                const auto sweep = static_cast<float>(turn < 0.5 ? 4.0 * turn - 1.0 : 3.0 - 4.0 * turn) * amount; // a triangle, -1..1
+                const float dry = io[c][i];
+                float wet;
+                if (mode_ == 1) {
+                    // the corner in octaves around 900 Hz, and the all-pass coefficient for it
+                    const double hz = 900.0 * std::exp2(2.15 * static_cast<double>(sweep));
+                    const double t = std::tan(3.14159265358979323846 * std::min(hz, 0.45 * fs_) / fs_);
+                    const auto a = static_cast<float>((t - 1.0) / (t + 1.0));
+                    float x = dry + back * last_[c];
+                    for (float& state : stages_[c]) {
+                        const float y = a * x + state;
+                        state = x - a * y;
+                        x = y;
+                    }
+                    wet = last_[c] = x;
+                } else {
+                    const double delay = (0.00375 + 0.00325 * static_cast<double>(sweep)) * fs_; // 0.5..7 ms
+                    const double position = static_cast<double>(write_) - delay;
+                    const double floor = std::floor(position);
+                    const auto part = static_cast<float>(position - floor);
+                    const auto index = static_cast<size_t>(static_cast<long>(floor)) & mask_;
+                    auto& line = lines_[c];
+                    wet = line[index] + (line[(index + 1) & mask_] - line[index]) * part;
+                    line[write_] = dry + back * wet;
+                }
+                // Dry and swept signal at the same level: where they meet in phase the sum is 3 dB up, the notches go to nothing.
+                io[c][i] = dry + mix_ * (0.70710678f * (dry + wet) - dry);
+            }
+            write_ = (write_ + 1) & mask_;
+        }
+    }
+
+  private:
+    double fs_ = 44100.0, phase_ = 0.0;
+    std::vector<float> lines_[2];
+    std::array<float, 6> stages_[2]{};
+    float last_[2] = {0.0f, 0.0f};
+    size_t mask_ = 0, write_ = 0;
+    float glide_ = 0.0f, mix_ = 0.0f;
+    int mode_ = 1;
+    bool active_ = false;
+};
+
+// Not in the SH-101: a reverb. Eight delay lines feed one another through a
+// matrix that loses nothing (each takes its own signal less a quarter of the
+// sum of all); what makes the sound die away is a gain and a low pass in each
+// line, set so that it falls by 60 dB in the decay time. Two all-pass stages
+// a channel smear the input first. With the mix at nothing it passes the
+// signal untouched.
+class Reverb {
+  public:
+    void prepare(double sampleRate) {
+        fs_ = sampleRate;
+        static constexpr double seconds[kLines] = {0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0599, 0.0677, 0.0731};
+        for (size_t i = 0; i < kLines; ++i) {
+            length_[i] = static_cast<size_t>(seconds[i] * sampleRate);
+            size_t size = 1;
+            while (size < length_[i] + 2) size <<= 1;
+            lines_[i].assign(size, 0.0f);
+        }
+        static constexpr double smear[4] = {0.0047, 0.0036, 0.0127, 0.0093};
+        for (size_t c = 0; c < 2; ++c)
+            for (size_t stage = 0; stage < 2; ++stage) {
+                auto& pass = passes_[c][stage];
+                pass.length = static_cast<size_t>(smear[2 * stage + c] * sampleRate) + 1;
+                size_t size = 1;
+                while (size < pass.length + 2) size <<= 1;
+                pass.line.assign(size, 0.0f);
+            }
+        glide_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.05 * sampleRate)));
+        reset();
+    }
+
+    void reset() {
+        for (auto& line : lines_) std::fill(line.begin(), line.end(), 0.0f);
+        for (auto& channel : passes_)
+            for (auto& pass : channel) {
+                std::fill(pass.line.begin(), pass.line.end(), 0.0f);
+                pass.write = 0;
+            }
+        low_.fill(0.0f);
+        write_ = 0;
+        mix_ = 0.0f;
+        active_ = false;
+    }
+
+    // decay 0..1: 0.3 to 12 seconds; damp 0..1: how soon the highs die away; mix 0..1: the reverb beside the dry signal.
+    void process(float* left, float* right, int numSamples, float decay, float damp, float mix) {
+        if (mix <= 0.0f && mix_ < 1.0e-4f) {
+            if (active_) reset();
+            return;
+        }
+        active_ = true;
+        const double rt60 = 0.3 * std::pow(40.0, static_cast<double>(std::clamp(decay, 0.0f, 1.0f)));
+        const double corner = 14000.0 * std::pow(1500.0 / 14000.0, static_cast<double>(std::clamp(damp, 0.0f, 1.0f)));
+        const auto lowpass = static_cast<float>(1.0 - std::exp(-2.0 * 3.14159265358979323846 * std::min(corner, 0.45 * fs_) / fs_));
+        std::array<float, kLines> gain;
+        for (size_t i = 0; i < kLines; ++i) gain[i] = static_cast<float>(std::pow(10.0, -3.0 * static_cast<double>(length_[i]) / (rt60 * fs_)));
+        for (int n = 0; n < numSamples; ++n) {
+            mix_ += (mix - mix_) * glide_;
+            // the input, smeared
+            float in[2] = {left[n], right[n]};
+            for (size_t c = 0; c < 2; ++c)
+                for (auto& pass : passes_[c]) {
+                    const size_t mask = pass.line.size() - 1;
+                    const float delayed = pass.line[(pass.write - pass.length) & mask];
+                    const float fed = in[c] + 0.6f * delayed;
+                    pass.line[pass.write] = fed;
+                    pass.write = (pass.write + 1) & mask;
+                    in[c] = delayed - 0.6f * fed;
+                }
+            // what the lines give, damped, and its sum
+            std::array<float, kLines> out;
+            float sum = 0.0f;
+            for (size_t i = 0; i < kLines; ++i) {
+                const size_t mask = lines_[i].size() - 1;
+                low_[i] += (lines_[i][(write_ - length_[i]) & mask] - low_[i]) * lowpass;
+                out[i] = gain[i] * low_[i];
+                sum += out[i];
+            }
+            sum *= 2.0f / static_cast<float>(kLines);
+            float wet[2] = {0.0f, 0.0f};
+            for (size_t i = 0; i < kLines; ++i) {
+                const size_t mask = lines_[i].size() - 1;
+                lines_[i][write_ & mask] = in[i & 1] + out[i] - sum;
+                wet[i & 1] += (i & 2) != 0 ? -out[i] : out[i];
+            }
+            ++write_;
+            left[n] += mix_ * 0.5f * wet[0];
+            right[n] += mix_ * 0.5f * wet[1];
+        }
+    }
+
+  private:
+    static constexpr size_t kLines = 8;
+    struct Pass {
+        std::vector<float> line;
+        size_t length = 1, write = 0;
+    };
+    double fs_ = 44100.0;
+    std::vector<float> lines_[kLines];
+    size_t length_[kLines] = {};
+    Pass passes_[2][2];
+    std::array<float, kLines> low_{};
+    size_t write_ = 0;
+    float glide_ = 0.0f, mix_ = 0.0f;
+    bool active_ = false;
+};
+
 } // namespace sh1010

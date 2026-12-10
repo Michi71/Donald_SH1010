@@ -149,6 +149,13 @@ Layout createLayout() {
     slider(layout, id::delayFeedback, "Delay Feedback", 0.3f);
     slider(layout, id::delayMix, "Delay Mix", 0.0f);
     button(layout, id::mpe, "MPE");
+    choice(layout, id::modFx, "Phaser / Flanger", {"Off", "Phaser", "Flanger"}, 0);
+    slider(layout, id::modFxRate, "Phaser / Flanger Rate", 0.35f);
+    slider(layout, id::modFxDepth, "Phaser / Flanger Depth", 0.7f);
+    slider(layout, id::modFxFeedback, "Phaser / Flanger Feedback", 0.4f);
+    slider(layout, id::reverbDecay, "Reverb Decay", 0.5f);
+    slider(layout, id::reverbDamp, "Reverb Damp", 0.4f);
+    slider(layout, id::reverbMix, "Reverb Mix", 0.0f);
     return layout;
 }
 
@@ -201,10 +208,12 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       unisonVoices_(state.getRawParameterValue(id::unisonVoices)), unisonDetune_(state.getRawParameterValue(id::unisonDetune)),
       arpOctaves_(state.getRawParameterValue(id::arpOctaves)), shuffle_(state.getRawParameterValue(id::shuffle)),
       gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)) {
-    static constexpr const char* ids[18] = {id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease, id::lfo2Rate,
+    static constexpr const char* ids[25] = {id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease, id::lfo2Rate,
                                             id::lfo2Wave,  id::lfo2Vco,      id::lfo2Vcf,     id::lfo2Pw,        id::highPass,      id::unisonWidth,
-                                            id::chorus,    id::delayTime,    id::delaySync,   id::delayFeedback, id::delayMix,      id::mpe};
-    for (size_t i = 0; i < 18; ++i) more_[i] = state.getRawParameterValue(ids[i]);
+                                            id::chorus,    id::delayTime,    id::delaySync,   id::delayFeedback, id::delayMix,      id::mpe,
+                                            id::modFx,     id::modFxRate,    id::modFxDepth,  id::modFxFeedback, id::reverbDecay,   id::reverbDamp,
+                                            id::reverbMix};
+    for (size_t i = 0; i < 25; ++i) more_[i] = state.getRawParameterValue(ids[i]);
 }
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {

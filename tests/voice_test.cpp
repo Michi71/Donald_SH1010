@@ -1174,3 +1174,74 @@ TEST_CASE("a Scala scale reads the same under a locale with a decimal comma", "[
     CHECK_FALSE(scalaNumber(".", value));
     CHECK_FALSE(scalaNumber("", value));
 }
+
+TEST_CASE("the phaser and the flanger sweep the two channels apart and pass the signal untouched when off", "[voice][modern]") {
+    for (const double fs : {44100.0, 96000.0}) {
+        const auto count = static_cast<size_t>(2.0 * fs);
+        std::vector<float> dry(count);
+        unsigned seed = 1;
+        for (float& value : dry) {
+            seed = seed * 1664525u + 1013904223u;
+            value = 0.3f * (static_cast<float>((seed >> 8) & 0xffff) / 32768.0f - 1.0f);
+        }
+        ModEffect effect;
+        effect.prepare(fs);
+        auto left = dry, right = dry;
+        effect.process(left.data(), right.data(), static_cast<int>(count), 0, 0.5f, 1.0f, 1.0f);
+        CHECK(left == dry);
+        CHECK(right == dry);
+        for (const int mode : {1, 2}) {
+            INFO("mode " << mode << " at " << fs);
+            left = right = dry;
+            effect.reset();
+            effect.process(left.data(), right.data(), static_cast<int>(count), mode, 0.5f, 1.0f, 1.0f);
+            CHECK(left != dry);
+            CHECK(left != right); // the right channel's sweep runs behind
+            float peak = 0.0f;
+            bool finite = true;
+            for (size_t i = 0; i < count; ++i) {
+                finite = finite && std::isfinite(left[i]) && std::isfinite(right[i]);
+                peak = std::max({peak, std::abs(left[i]), std::abs(right[i])});
+            }
+            CHECK(finite);
+            CHECK(peak < 1.2f); // noise of 0.3 at the most, with all the feedback there is
+            CHECK(rms(left) == Approx(rms(dry)).epsilon(0.6));
+            // switched off, it fades out and then is out of the way again
+            for (int block = 0; block < 4; ++block) effect.process(left.data(), right.data(), static_cast<int>(count), 0, 0.5f, 1.0f, 1.0f);
+            left = right = dry;
+            effect.process(left.data(), right.data(), static_cast<int>(count), 0, 0.5f, 1.0f, 1.0f);
+            CHECK(left == dry);
+        }
+    }
+}
+
+TEST_CASE("the reverb rings on for its decay time and passes the signal untouched when off", "[voice][modern]") {
+    for (const double fs : {44100.0, 96000.0}) {
+        const auto count = static_cast<size_t>(3.0 * fs), burst = static_cast<size_t>(0.05 * fs);
+        std::vector<float> dry(count, 0.0f);
+        for (size_t i = 0; i < burst; ++i) dry[i] = 0.3f * static_cast<float>(std::sin(2.0 * 3.14159265358979 * 220.0 * static_cast<double>(i) / fs));
+        Reverb reverb;
+        reverb.prepare(fs);
+        auto left = dry, right = dry;
+        reverb.process(left.data(), right.data(), static_cast<int>(count), 0.5f, 0.3f, 0.0f);
+        CHECK(left == dry);
+        CHECK(right == dry);
+
+        // the level of a tenth of a second, so many seconds in
+        const auto tail = [&](float decay, double at) {
+            left = right = dry;
+            reverb.reset();
+            reverb.process(left.data(), right.data(), static_cast<int>(count), decay, 0.0f, 1.0f); // no damping: a low tone dies away in the time set
+            for (const float value : left) REQUIRE(std::isfinite(value));
+            const auto from = static_cast<long>(at * fs);
+            return rms(std::vector<float>(left.begin() + from, left.begin() + from + static_cast<long>(0.1 * fs)));
+        };
+        INFO("at " << fs);
+        const float early = tail(0.5f, 0.2), late = tail(0.5f, 0.2 + 0.95); // half of its 1.9 seconds on: 30 dB down
+        CHECK(early > 0.003f);
+        CHECK(left != right);
+        CHECK(20.0f * std::log10(late / early) == Approx(-30.0f).margin(6.0f));
+        CHECK(tail(0.0f, 1.0) < 1.0e-4f);            // a third of a second: long gone
+        CHECK(20.0f * std::log10(tail(1.0f, 2.6) / tail(1.0f, 0.2)) == Approx(-12.0f).margin(4.0f)); // twelve seconds: a fifth of the way
+    }
+}

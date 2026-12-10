@@ -120,6 +120,14 @@ inline constexpr const char* delaySync = "delaySync";
 inline constexpr const char* delayFeedback = "delayFeedback";
 inline constexpr const char* delayMix = "delayMix";
 inline constexpr const char* mpe = "mpe";
+// Not in the SH-101: a phaser or flanger before the chorus, a reverb behind the delay
+inline constexpr const char* modFx = "modFx";
+inline constexpr const char* modFxRate = "modFxRate";
+inline constexpr const char* modFxDepth = "modFxDepth";
+inline constexpr const char* modFxFeedback = "modFxFeedback";
+inline constexpr const char* reverbDecay = "reverbDecay";
+inline constexpr const char* reverbDamp = "reverbDamp";
+inline constexpr const char* reverbMix = "reverbMix";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -138,6 +146,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease,
     id::lfo2Rate, id::lfo2Wave, id::lfo2Vco, id::lfo2Vcf, id::lfo2Pw, id::highPass, id::unisonWidth,
     id::chorus, id::delayTime, id::delaySync, id::delayFeedback, id::delayMix,
+    id::modFx, id::modFxRate, id::modFxDepth, id::modFxFeedback, id::reverbDecay, id::reverbDamp, id::reverbMix,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -164,6 +173,13 @@ class PanelReader {
     int delaySync() const noexcept { return static_cast<int>(more_[14]->load() + 0.5f); }
     float delayFeedback() const noexcept { return more_[15]->load(); }
     float delayMix() const noexcept { return more_[16]->load(); }
+    int modFx() const noexcept { return static_cast<int>(more_[18]->load() + 0.5f); }
+    float modFxRate() const noexcept { return more_[19]->load(); }
+    float modFxDepth() const noexcept { return more_[20]->load(); }
+    float modFxFeedback() const noexcept { return more_[21]->load(); }
+    float reverbDecay() const noexcept { return more_[22]->load(); }
+    float reverbDamp() const noexcept { return more_[23]->load(); }
+    float reverbMix() const noexcept { return more_[24]->load(); }
     int clockDivision() const noexcept { return static_cast<int>(clockDivision_->load() + 0.5f); }
     int lfoSync() const noexcept { return static_cast<int>(lfoSync_->load() + 0.5f); }
     float doubling() const noexcept { return doubling_->load(); }
@@ -235,7 +251,7 @@ class PanelReader {
     std::atomic<float>* shuffle_;
     std::atomic<float>* gateLength_;
     std::atomic<float>* tempo_;
-    std::atomic<float>* more_[18]; // filterEnv ... mpe, in the order of their ids
+    std::atomic<float>* more_[25]; // filterEnv ... reverbMix, in the order of their ids
 };
 
 } // namespace sh1010plug

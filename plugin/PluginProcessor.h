@@ -69,6 +69,14 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     int memoryRevision() const noexcept { return memoryRevision_.load(std::memory_order_relaxed); }
     void selectPatch(int index);   // sets the panel from the slot
     void writePatch(int index);    // stores the panel in the slot
+    // The slot as the instrument came: its factory patch, or the panel's defaults without a name. Sets the panel
+    // when it is the selected slot.
+    void restoreFactoryPatch(int index);
+    void restoreFactoryPatches(); // all of them
+    // A patch as a file: the panel as it stands, under the name of the selected slot.
+    juce::String patchFileText() const;
+    // Puts such a file into the slot and on the panel; false, changing nothing, when the text is none.
+    bool loadPatchFileText(const juce::String& text, int index);
     void selectPattern(int index); // loads the slot into the sequencer
     void writePattern(int index);  // stores the sequencer's steps in the slot
     // Puts a sequence into the sequencer (a pattern read from a file).
@@ -127,6 +135,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     sh1010::Chorus chorus_;
     sh1010::Ensemble ensemble_;
     sh1010::Delay delay_;
+    sh1010::ModEffect modEffect_;
+    sh1010::Reverb reverb_;
     static constexpr int kScratchSamples = 1024;
     juce::AudioBuffer<float> scratch_{3, kScratchSamples}; // the unison's side signal, and the channels the host does not give
 

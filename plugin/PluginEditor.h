@@ -40,6 +40,8 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     // Asks for a patch file of the SH-01A and sets the panel from it.
     void loadPatch();
     void chooseTuning();
+    // Rename the selected patch, bring back the factory's, or save and load it as a file.
+    void showPatchMenu();
     void buildTitle();
     void buildLayers();
 
@@ -66,7 +68,7 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
 
     // The title bar: the memory, the tuning and the file import.
     juce::ComboBox patchSlot_, patternSlot_;
-    juce::TextButton writePatch_{"WRITE"}, writePattern_{"WRITE"}, loadPatch_{"LOAD FILE"}, loadTuning_{"TUNING"};
+    juce::TextButton writePatch_{"WRITE"}, patchMenu_{"MENU"}, writePattern_{"WRITE"}, loadPatch_{"LOAD FILE"}, loadTuning_{"TUNING"};
     std::unique_ptr<juce::FileChooser> patchChooser_;
     juce::String tuningShown_;
     int memoryRevision_ = -1;
