@@ -13,6 +13,7 @@
 //   track <channel> <stem> patch <name>    a factory patch on a MIDI channel (1..16)
 //   set <stem> <parameter id> <value>      a parameter, in its own unit, after the patch
 //   learn <stem> <controller> <parameter id>   a controller of the MIDI file moves that parameter
+//   steps <stem> <steps>                   the sequencer's steps, as a state holds them (see encodeSteps)
 // Every stem is written as <stem>.wav into SH1010_SONG_DIR (48 kHz, 32 bit
 // float, not normalised: the mix is made by tools/demo/make_demo.py, which
 // writes both input files).
@@ -37,6 +38,7 @@ struct Track {
     juce::String stem, patch;
     std::vector<std::pair<juce::String, float>> sets;
     std::vector<std::pair<int, juce::String>> learns;
+    juce::String steps;
 };
 
 // The host's transport, as far as the plugin reads it: tempo and song position.
@@ -99,6 +101,11 @@ TEST_CASE("Render a MIDI file as one stem per track", "[.song]") {
                 const auto it = find(words[1]);
                 REQUIRE(it != tracks.end());
                 it->learns.emplace_back(words[2].getIntValue(), words[3]);
+            } else if (words[0] == "steps") {
+                REQUIRE(words.size() == 3);
+                const auto it = find(words[1]);
+                REQUIRE(it != tracks.end());
+                it->steps = words[2];
             } else {
                 FAIL("unknown line");
             }
@@ -140,6 +147,11 @@ TEST_CASE("Render a MIDI file as one stem per track", "[.song]") {
             auto* parameter = proc.apvts.getParameter(id);
             REQUIRE(parameter != nullptr);
             parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+        }
+        if (track.steps.isNotEmpty()) {
+            const auto sequence = DonaldSH1010Processor::decodeSteps(track.steps);
+            REQUIRE(sequence.length > 0);
+            proc.setSequence(sequence);
         }
         for (const auto& [controller, id] : track.learns) {
             INFO("learn " << id);
