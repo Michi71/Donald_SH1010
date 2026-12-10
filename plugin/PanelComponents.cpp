@@ -173,6 +173,13 @@ void PanelLook::drawComboBox(juce::Graphics& g, int width, int height, bool down
     g.strokePath(arrow, juce::PathStrokeType(2.0f));
 }
 
+void PanelLook::drawCallOutBoxBackground(juce::CallOutBox&, juce::Graphics& g, const juce::Path& path, juce::Image&) {
+    g.setColour(colour::header);
+    g.fillPath(path);
+    g.setColour(colour::legend.withAlpha(0.35f));
+    g.strokePath(path, juce::PathStrokeType(1.0f));
+}
+
 void PanelLook::drawPopupMenuBackground(juce::Graphics& g, int width, int height) {
     const auto area = juce::Rectangle<int>(width, height).toFloat();
     if (!skin::fillTiled(g, "header", area)) {
@@ -267,6 +274,7 @@ PanelSlider::PanelSlider(juce::AudioProcessorValueTreeState& state, const char* 
     : slider_(kind == Kind::Fader ? juce::Slider::LinearVertical : juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox),
       caption_(caption), showValue_(showValue), attachment_(state, paramId, slider_) {
     slider_.setPopupDisplayEnabled(true, false, nullptr);
+    setComponentID(paramId); // what a right click finds: the parameter to learn a controller for
     if (showValue_) slider_.onValueChange = [this] { repaint(); };
     if (const auto* parameter = state.getParameter(paramId)) slider_.setDoubleClickReturnValue(true, parameter->convertFrom0to1(parameter->getDefaultValue()));
     addAndMakeVisible(slider_);
@@ -301,6 +309,7 @@ ChoiceStack::ChoiceStack(juce::AudioProcessorValueTreeState& state, std::initial
         if (const auto* parameter = dynamic_cast<juce::AudioParameterChoice*>(state.getParameter(entry.paramId)))
             for (int i = 0; i < parameter->choices.size(); ++i) item->box.addItem(parameter->choices[i].toUpperCase(), i + 1);
         item->attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, entry.paramId, item->box);
+        item->box.setComponentID(entry.paramId);
         addAndMakeVisible(item->box);
         items_.push_back(std::move(item));
     }
@@ -348,6 +357,7 @@ SlideSwitch::SlideSwitch(juce::AudioProcessorValueTreeState& state, const char* 
           value_ = juce::roundToInt(value);
           repaint();
       }) {
+    setComponentID(paramId); // what a right click finds: the parameter to learn a controller for
     attachment_.sendInitialUpdate();
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
@@ -401,13 +411,18 @@ void SlideSwitch::pick(float y) {
 }
 
 void SlideSwitch::mouseDown(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu()) return; // the panel's MIDI learn menu
     attachment_.beginGesture();
     pick(event.position.y);
 }
 
-void SlideSwitch::mouseDrag(const juce::MouseEvent& event) { pick(event.position.y); }
+void SlideSwitch::mouseDrag(const juce::MouseEvent& event) {
+    if (!event.mods.isPopupMenu()) pick(event.position.y);
+}
 
-void SlideSwitch::mouseUp(const juce::MouseEvent&) { attachment_.endGesture(); }
+void SlideSwitch::mouseUp(const juce::MouseEvent& event) {
+    if (!event.mods.isPopupMenu()) attachment_.endGesture();
+}
 
 // ---- Wheel --------------------------------------------------------------------
 
@@ -492,6 +507,7 @@ LampButton::LampButton(juce::AudioProcessorValueTreeState& state, const char* pa
           value_ = value;
           repaint();
       }) {
+    setComponentID(paramId); // what a right click finds: the parameter to learn a controller for
     attachment_.sendInitialUpdate();
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
@@ -529,7 +545,8 @@ void LampButton::paint(juce::Graphics& g) {
     }
 }
 
-void LampButton::mouseDown(const juce::MouseEvent&) {
+void LampButton::mouseDown(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu()) return; // the panel's MIDI learn menu
     down_ = true;
     if (onPress && onPress()) {
         repaint();
@@ -546,9 +563,11 @@ void LampButton::mouseDown(const juce::MouseEvent&) {
     repaint();
 }
 
-void LampButton::mouseUp(const juce::MouseEvent&) {
+void LampButton::mouseUp(const juce::MouseEvent& event) {
+    if (!down_ && event.mods.isPopupMenu()) return;
+    const bool wasDown = down_;
     down_ = false;
-    if (kind_ == Kind::Momentary) {
+    if (kind_ == Kind::Momentary && wasDown) {
         attachment_.setValueAsPartOfGesture(0.0f);
         attachment_.endGesture();
     }

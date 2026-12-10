@@ -3,6 +3,7 @@
 //
 // Plugin-level checks: the processor as a host would see it.
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <vector>
 #include <cstdio>
@@ -155,7 +156,8 @@ TEST_CASE("the editor opens with every control in place", "[plugin]") {
 }
 
 // SH1010_SNAPSHOT=/path/ui.png ./Builds/Tests "[.snapshot]" writes a picture
-// of the editor; SH1010_LAYER=0..6 picks the layer of its lower zone.
+// of the editor; SH1010_LAYER=0..8 picks the layer of its lower zone,
+// SH1010_ABOUT=1 opens the about box, SH1010_LEARN=<parameter id> arms MIDI learn.
 TEST_CASE("editor snapshot", "[.snapshot]") {
     DonaldSH1010Processor p;
     { // some steps for the step editor to show
@@ -173,6 +175,15 @@ TEST_CASE("editor snapshot", "[.snapshot]") {
     p.editorLayer.store(juce::SystemStats::getEnvironmentVariable("SH1010_LAYER", "0").getIntValue()); // which layer to show
     std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
     REQUIRE(editor != nullptr);
+    if (juce::SystemStats::getEnvironmentVariable("SH1010_ABOUT", "").isNotEmpty()) // with the about box open
+        if (auto* panel = dynamic_cast<DonaldSH1010Editor*>(editor.get())) panel->showAbout();
+    if (const auto learn = juce::SystemStats::getEnvironmentVariable("SH1010_LEARN", ""); learn.isNotEmpty()) { // with a parameter waiting
+        p.midiLearn().learn(learn);
+        for (int i = 0; i < 20; ++i) { // until the panel's timer has seen it
+            juce::Thread::sleep(10);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+        }
+    }
     const juce::File file(juce::SystemStats::getEnvironmentVariable("SH1010_SNAPSHOT", "/tmp/sh1010_editor.png"));
     const auto image = editor->createComponentSnapshot(editor->getLocalBounds(), true, 2.0f);
     file.deleteFile();
@@ -1063,4 +1074,74 @@ TEST_CASE("a state brings a switch back that a host left between its two positio
     }
     p.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
     for (const char* paramId : {sh1010plug::id::vco2Sync, sh1010plug::id::filterEnv, sh1010plug::id::lfoInvert}) CHECK(p.apvts.getParameter(paramId)->getValue() == 0.0f);
+}
+
+TEST_CASE("MIDI learn: the next controller moves the armed parameter, and the state keeps it", "[plugin][midilearn]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 512);
+    auto& learn = p.midiLearn();
+    const auto send = [&](int cc, int value) {
+        juce::AudioBuffer<float> buffer(2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::controllerEvent(1, cc, value), 0);
+        buffer.clear();
+        p.processBlock(buffer, midi);
+        learn.apply(); // what the processor's timer does
+    };
+    const auto cutoff = [&] { return p.apvts.getRawParameterValue(sh1010plug::id::vcfFreq)->load(); };
+    const float before = cutoff();
+    send(74, 127); // nothing armed, nothing assigned
+    CHECK(cutoff() == before);
+    CHECK_FALSE(learn.any());
+
+    learn.learn(sh1010plug::id::vcfFreq);
+    CHECK(learn.learning() == sh1010plug::id::vcfFreq);
+    send(64, 127); // the sustain pedal cannot be learned
+    CHECK(learn.learning() == sh1010plug::id::vcfFreq);
+    send(74, 127);
+    CHECK(learn.learning().isEmpty());
+    CHECK(learn.controllerOf(sh1010plug::id::vcfFreq) == 74);
+    send(74, 0);
+    CHECK(cutoff() == Catch::Approx(0.0f));
+    send(74, 127);
+    CHECK(cutoff() == Catch::Approx(1.0f));
+
+    // a switch is moved too: on from the middle of the controller's range
+    learn.learn(sh1010plug::id::vco2Sync);
+    send(20, 127);
+    CHECK(p.apvts.getRawParameterValue(sh1010plug::id::vco2Sync)->load() > 0.5f);
+    send(20, 0);
+    CHECK(p.apvts.getRawParameterValue(sh1010plug::id::vco2Sync)->load() < 0.5f);
+
+    juce::MemoryBlock saved;
+    p.getStateInformation(saved);
+    DonaldSH1010Processor q;
+    q.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    CHECK(q.midiLearn().controllerOf(sh1010plug::id::vcfFreq) == 74);
+    CHECK(q.midiLearn().controllerOf(sh1010plug::id::vco2Sync) == 20);
+
+    learn.clearAll();
+    CHECK_FALSE(learn.any());
+    juce::MemoryBlock cleared;
+    p.getStateInformation(cleared);
+    q.setStateInformation(cleared.getData(), static_cast<int>(cleared.getSize()));
+    CHECK_FALSE(q.midiLearn().any());
+}
+
+TEST_CASE("every control of the panel names a parameter for the MIDI learn menu, and the about box opens", "[plugin][midilearn]") {
+    DonaldSH1010Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
+    auto* panel = dynamic_cast<DonaldSH1010Editor*>(editor.get());
+    REQUIRE(panel != nullptr);
+    int named = 0;
+    const std::function<void(juce::Component&)> walk = [&](juce::Component& component) {
+        if (const auto id = component.getComponentID(); id.isNotEmpty() && p.apvts.getParameter(id) != nullptr) ++named;
+        for (auto* child : component.getChildren()) walk(*child);
+    };
+    walk(*panel);
+    CHECK(named > 100);
+
+    CHECK_FALSE(panel->aboutShowing());
+    panel->showAbout();
+    CHECK(panel->aboutShowing());
 }

@@ -71,7 +71,7 @@ A picture of the panel: `SH1010_SNAPSHOT=/path/ui.png ./Builds/Tests "[.snapshot
 | Folder | Contents |
 |---|---|
 | `engine/` | the engine (`namespace sh1010`), plain C++20, header-only, no JUCE |
-| `plugin/` | JUCE processor, parameters and the front panel |
+| `plugin/` | JUCE processor, parameters, MIDI learn and the front panel |
 | `tests/` | Catch2 tests: processor model, voice, plugin |
 | `tools/` | the icon's generator (`tools/icon`), CI helpers (`tools/ci`) |
 | `packaging/` | release notes and credits shipped with the binaries |
@@ -159,6 +159,15 @@ instrument described above.
   is stored elsewhere. A project saved before banks 5 to 7 existed gets them
   in those of their slots it never wrote to. The patches that use the
   velocity (Hollow Keys, Velocity Brass) want KEY VELOCITY off FIXED.
+- **MIDI learn:** right click a fader, knob, slide switch, lamp button or
+  one of the matrix's menus, choose *MIDI learn* and move a controller; the
+  name plate says which parameter waits. One controller moves one parameter,
+  and a parameter has one controller. The same menu removes a controller or
+  all of them. Bank select, the sustain pedal and the channel mode messages
+  cannot be learned; a learned controller keeps its own meaning (the
+  modulation wheel stays one). The assignments are kept with the session.
+- **About box:** a click on the name on the panel shows the version, the
+  licence and the credits.
 - **MENU** beside the patch: rename the selected patch (the host can do so
   too), set it or all 64 back to what the instrument came with, save the
   panel as a patch file (`.sh1010`, the parameters by name) and load such a

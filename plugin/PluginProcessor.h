@@ -12,6 +12,7 @@
 #include <sh1010/effects.h>
 #include <sh1010/synth.h>
 
+#include "MidiLearn.h"
 #include "Parameters.h"
 
 // The processor: MIDI in, the engine's one voice out on every channel.
@@ -49,6 +50,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    // Controllers that move parameters; armed from the panel, kept with the state.
+    sh1010plug::MidiLearn& midiLearn() noexcept { return midiLearn_; }
     juce::MidiKeyboardState keyboardState; // the editor's keyboard plays through it
 
     // ---- Patch and pattern memory (as the SH-01A: 8 banks of 8) ------------
@@ -124,6 +127,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     void timerCallback() override {
         syncSequencerButton();
         applyMidiControls();
+        midiLearn_.apply();
     }
     void handleMidi(const juce::MidiMessage& message);
     PatchValues panelValues() const;
@@ -176,4 +180,5 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     std::atomic<int> sequenceLength_{0}, keyShift_{0}, playPosition_{-1};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DonaldSH1010Processor)
+    sh1010plug::MidiLearn midiLearn_{apvts};
 };

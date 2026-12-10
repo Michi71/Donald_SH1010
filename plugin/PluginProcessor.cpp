@@ -319,6 +319,8 @@ void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
     // belong to the note that is played there.
     const int channel = message.getChannel() - 1;
     const bool ofNote = reader_.mpe() && channel > 0;
+    // A learned controller moves its parameter and keeps its own meaning (the modulation wheel stays one).
+    if (message.isController() && !ofNote) midiLearn_.controller(message.getControllerNumber(), message.getControllerValue());
     if (message.isNoteOn()) {
         if (synth_.cpu().keyTransposeButton()) releaseKeyTranspose_.store(true, std::memory_order_relaxed); // this key sets the transposition
         synth_.noteOn(message.getNoteNumber(), message.getFloatVelocity(), juce::jmax(0, channel));
@@ -536,6 +538,10 @@ DonaldSH1010Processor::Sequence DonaldSH1010Processor::decodeSteps(const juce::S
 void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
     state.setProperty(kVersionProperty, kStateVersion, nullptr);
+    if (midiLearn_.any())
+        state.setProperty("midiLearn", juce::JSON::toString(midiLearn_.toVar(), true), nullptr);
+    else
+        state.removeProperty("midiLearn", nullptr);
     {
         const juce::ScopedLock lock(memoryLock_);
         if (tuningText_.isEmpty()) {
@@ -633,6 +639,9 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
         if (child.hasProperty("value") && !std::isfinite(static_cast<double>(child.getProperty("value")))) child.removeProperty("value", nullptr);
     if (const auto tuning = state.getProperty("tuning").toString(); tuning.isEmpty() || !loadTuning(tuning, state.getProperty("tuningName").toString()))
         clearTuning();
+    // a state from before MIDI learn has no such property: no controllers
+    midiLearn_.fromVar(juce::JSON::parse(state.getProperty("midiLearn").toString()));
+    state.removeProperty("midiLearn", nullptr);
     apvts.replaceState(state);
     // A switch or a choice a host left between two of its positions reads as the nearer one, so the state finds
     // nothing to change and the value in between would stay. Every parameter is put on the position it reads as.

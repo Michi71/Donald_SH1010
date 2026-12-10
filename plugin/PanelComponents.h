@@ -89,12 +89,57 @@ class PanelLook final : public juce::LookAndFeel_V4 {
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
     void drawComboBox(juce::Graphics&, int width, int height, bool down, int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
     void drawPopupMenuBackground(juce::Graphics&, int width, int height) override;
+    void drawCallOutBoxBackground(juce::CallOutBox&, juce::Graphics&, const juce::Path&, juce::Image&) override;
     juce::Font getLabelFont(juce::Label&) override; // the figures of a number box
     juce::Font getComboBoxFont(juce::ComboBox&) override { return panelFont(14.0f); }
     juce::Font getPopupMenuFont() override { return panelFont(15.0f); }
 
   private:
     skin::Hold pictures_; // the pictures stay while a panel is open
+};
+
+// A slider that leaves a right click alone: the panel asks for the MIDI learn menu then.
+class ContextSlider final : public juce::Slider {
+  public:
+    using juce::Slider::Slider;
+    void mouseDown(const juce::MouseEvent& event) override {
+        context_ = event.mods.isPopupMenu();
+        if (!context_) Slider::mouseDown(event);
+    }
+    void mouseDrag(const juce::MouseEvent& event) override {
+        if (!context_) Slider::mouseDrag(event);
+    }
+    void mouseUp(const juce::MouseEvent& event) override {
+        if (!context_) Slider::mouseUp(event);
+    }
+
+  private:
+    bool context_ = false;
+};
+
+// The same for a menu: a right click does not open its list.
+class ContextBox final : public juce::ComboBox {
+  public:
+    void mouseDown(const juce::MouseEvent& event) override {
+        context_ = event.mods.isPopupMenu();
+        if (!context_) ComboBox::mouseDown(event);
+    }
+    void mouseDrag(const juce::MouseEvent& event) override {
+        if (!context_) ComboBox::mouseDrag(event);
+    }
+    void mouseUp(const juce::MouseEvent& event) override {
+        if (!context_) ComboBox::mouseUp(event);
+    }
+
+  private:
+    bool context_ = false;
+};
+
+// An area that is clicked like a button and draws nothing: over the name on the panel.
+class ClickArea final : public juce::Button {
+  public:
+    ClickArea() : Button({}) {}
+    void paintButton(juce::Graphics&, bool, bool) override {}
 };
 
 // A slider or a knob with its caption underneath.
@@ -112,7 +157,7 @@ class PanelSlider final : public juce::Component {
     void parentHierarchyChanged() override { slider_.resized(); }
     void lookAndFeelChanged() override { slider_.resized(); }
 
-    juce::Slider slider_;
+    ContextSlider slider_;
     juce::String caption_;
     bool showValue_;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment_;
@@ -144,7 +189,7 @@ class ChoiceStack final : public juce::Component {
 
   private:
     struct Item {
-        juce::ComboBox box;
+        ContextBox box;
         juce::String caption;
         std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
     };

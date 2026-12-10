@@ -160,11 +160,21 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
 
     setSize(kWidth, kHeight);
     showLayer(processor_.editorLayer.load());
+    about_.setTooltip("About Donald SH1010");
+    about_.setTitle("About Donald SH1010");
+    about_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    about_.onClick = [this] { showAbout(); };
+    about_.setBounds(kMargin, 8, 250, 32);
+    addAndMakeVisible(about_);
+    addMouseListener(this, true); // the right clicks on the controls
     startTimerHz(30);
 }
 
 DonaldSH1010Editor::~DonaldSH1010Editor() {
     stopTimer();
+    removeMouseListener(this);
+    processor_.midiLearn().learn({}); // nobody is left to show that a parameter waits
+    if (aboutBox_ != nullptr) aboutBox_->dismiss(); // it goes with the panel
     setLookAndFeel(nullptr);
 }
 
@@ -595,9 +605,14 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     // the name plate
     g.setColour(colour::accent);
     g.fillRect(kMargin, 14, 6, 20);
-    g.setColour(colour::ink);
-    g.setFont(panelFont(22.0f, true));
-    g.drawText("DONALD SH1010", kMargin + 14, 10, 230, 28, juce::Justification::centredLeft);
+    if (learning_.isNotEmpty()) { // a parameter waits for a controller
+        g.setFont(panelFont(12.0f, true));
+        g.drawFittedText("MIDI LEARN: MOVE A CONTROLLER FOR " + learning_.toUpperCase(), kMargin + 14, 8, 230, 32, juce::Justification::centredLeft, 2);
+    } else {
+        g.setColour(colour::ink);
+        g.setFont(panelFont(22.0f, true));
+        g.drawText("DONALD SH1010", kMargin + 14, 10, 230, 28, juce::Justification::centredLeft);
+    }
     g.setFont(panelFont(11.5f, true));
     for (const auto& [area, text] : titleLabels_) g.drawText(text, area, juce::Justification::centredLeft);
 
@@ -614,7 +629,129 @@ void DonaldSH1010Editor::paint(juce::Graphics& g) {
     g.drawText(shift, keyShiftArea_, juce::Justification::centred);
 }
 
+// ---- about and MIDI learn
+
+namespace {
+// Name, version, licence and credits (packaging/CREDITS.md in short), the links as buttons.
+class AboutPanel final : public juce::Component {
+  public:
+    AboutPanel() {
+        const auto link = [this](const char* text, const char* url) {
+            auto& button = links_.emplace_back(std::make_unique<juce::HyperlinkButton>(text, juce::URL(url)));
+            button->setFont(panelFont(13.0f, true), false, juce::Justification::centredLeft);
+            button->setColour(juce::HyperlinkButton::textColourId, colour::lampOn);
+            addAndMakeVisible(*button);
+        };
+        link("Project page", "https://github.com/Michi71/Donald_SH1010");
+        link("JUCE", "https://juce.com");
+        setSize(440, 388);
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.setColour(colour::accent);
+        g.fillRect(24, 22, 6, 24);
+        g.setFont(panelFont(28.0f, true));
+        g.setColour(colour::legend);
+        g.drawText("DONALD SH1010", 40, 16, 300, 36, juce::Justification::centredLeft);
+        g.setFont(panelFont(10.5f, true));
+        g.setColour(colour::legend.withAlpha(0.6f));
+        g.drawText(juce::String(juce::CharPointer_UTF8("VIRTUAL-ANALOGUE SYNTHESIZER  \xc2\xb7  v")) + VERSION, 25, 56, 390, 14, juce::Justification::centredLeft);
+        paragraph(g, "A monosynth of the early eighties and what came to it since: more voices, two more oscillators, "
+                     "more filter types, a modulation matrix and effects.",
+                  82, 34);
+        heading(g, "LICENCE", 128);
+        paragraph(g, juce::String(juce::CharPointer_UTF8("AGPL-3.0-or-later. \xc2\xa9 2026 Michi71. An independent project, not affiliated with or "
+                                                         "endorsed by Roland Corporation.")),
+                  146, 34);
+        heading(g, "CREDITS", 192);
+        paragraph(g, "Built with JUCE (AGPLv3), clap-juce-extensions and the CLAP SDK (MIT), the VST3 SDK (MIT) and "
+                     "the Pamplejuce CMake helpers (MIT).",
+                  210, 34);
+        paragraph(g, "Fonts: Roboto Condensed by Google (Apache License 2.0), Roboto Mono by The Roboto Mono Project "
+                     "Authors (SIL Open Font License 1.1).",
+                  248, 34);
+        heading(g, "MIDI LEARN", 294);
+        paragraph(g, "Right click a fader, knob, switch or button, choose MIDI learn and move a controller.", 312, 34);
+    }
+
+    void resized() override {
+        int x = 24;
+        for (auto& button : links_) {
+            button->setSize(10, 22);
+            button->changeWidthToFitText();
+            button->setTopLeftPosition(x, getHeight() - 32);
+            x += button->getWidth() + 16;
+        }
+    }
+
+  private:
+    void heading(juce::Graphics& g, const juce::String& text, int y) {
+        g.setColour(colour::lampOn);
+        g.setFont(panelFont(10.5f, true));
+        g.drawText(text, 24, y, 200, 12, juce::Justification::centredLeft);
+    }
+    void paragraph(juce::Graphics& g, const juce::String& text, int y, int height) {
+        g.setColour(colour::legend);
+        g.setFont(panelFont(13.0f));
+        g.drawFittedText(text, juce::Rectangle<int>(24, y, getWidth() - 48, height), juce::Justification::topLeft, 4, 1.0f);
+    }
+
+    std::vector<std::unique_ptr<juce::HyperlinkButton>> links_;
+};
+} // namespace
+
+void DonaldSH1010Editor::showAbout() {
+    // Inside the editor: its look, and closed with it.
+    if (aboutBox_ != nullptr) return;
+    aboutBox_ = &juce::CallOutBox::launchAsynchronously(std::make_unique<AboutPanel>(), getLocalArea(&about_, about_.getLocalBounds()), this);
+}
+
+void DonaldSH1010Editor::mouseDown(const juce::MouseEvent& event) {
+    if (!event.mods.isPopupMenu()) return;
+    // The control under the mouse, or the one it is a part of, carries its parameter's id.
+    for (auto* component = event.eventComponent; component != nullptr && component != this; component = component->getParentComponent())
+        if (const auto id = component->getComponentID(); id.isNotEmpty() && processor_.apvts.getParameter(id) != nullptr) {
+            showMidiMenu(id, *component);
+            return;
+        }
+}
+
+void DonaldSH1010Editor::showMidiMenu(const juce::String& paramId, juce::Component& target) {
+    const auto* parameter = processor_.apvts.getParameter(paramId);
+    if (parameter == nullptr) return;
+    auto& learn = processor_.midiLearn();
+    const int cc = learn.controllerOf(paramId);
+    const bool armed = learn.learning() == paramId;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel(&look_);
+    menu.addSectionHeader(parameter->getName(64) + (cc >= 0 ? "  (CC " + juce::String(cc) + ")" : juce::String()));
+    menu.addItem(1, armed ? "Cancel MIDI learn" : "MIDI learn");
+    menu.addItem(2, cc >= 0 ? "Remove CC " + juce::String(cc) : juce::String("Remove controller"), cc >= 0);
+    menu.addSeparator();
+    menu.addItem(3, "Remove all controllers", learn.any());
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),
+                       [safe = juce::Component::SafePointer<DonaldSH1010Editor>(this), paramId, armed](int result) {
+                           if (safe == nullptr) return;
+                           auto& midiLearn = safe->processor_.midiLearn();
+                           if (result == 1)
+                               midiLearn.learn(armed ? juce::String() : paramId);
+                           else if (result == 2)
+                               midiLearn.clear(paramId);
+                           else if (result == 3)
+                               midiLearn.clearAll();
+                       });
+}
+
 void DonaldSH1010Editor::timerCallback() {
+    {
+        juce::String learning;
+        if (const auto id = processor_.midiLearn().learning(); id.isNotEmpty())
+            if (const auto* parameter = processor_.apvts.getParameter(id)) learning = parameter->getName(40);
+        if (learning != learning_) {
+            learning_ = learning;
+            repaint(0, 0, 280, 44);
+        }
+    }
     if (const auto tuning = processor_.tuningName(); tuning != tuningShown_ || loadTuning_.getButtonText() == "TUNING") {
         tuningShown_ = tuning;
         loadTuning_.setButtonText("TUNING: " + (tuning.isEmpty() ? juce::String("EQUAL") : tuning.toUpperCase()));

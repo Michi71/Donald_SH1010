@@ -21,6 +21,13 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
 
     void paint(juce::Graphics&) override;
     void resized() override {}
+    void mouseDown(const juce::MouseEvent&) override; // of every control: a right click asks for the MIDI learn menu
+
+    // The about box (a click on the name): version, licence, credits.
+    void showAbout();
+    bool aboutShowing() const noexcept { return aboutBox_ != nullptr; }
+    // The MIDI learn menu of a parameter, at one of its controls.
+    void showMidiMenu(const juce::String& paramId, juce::Component& target);
 
     static constexpr int kLayers = 9;
     void showLayer(int index);
@@ -62,6 +69,9 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     std::array<juce::TextButton, kLayers> layerButtons_;
     sh1010plug::PanelKeyboard keyboard_;
     sh1010plug::Wheel bendWheel_, modWheel_;
+    sh1010plug::ClickArea about_; // over the name
+    juce::Component::SafePointer<juce::CallOutBox> aboutBox_;
+    juce::String learning_; // the parameter that waits for a controller, as the name plate shows it
     juce::Rectangle<int> wheelArea_, cheekArea_; // beside the keyboard
     sh1010plug::StepEditor stepEditor_;
     sh1010plug::LampButton* keyTransposeButton_ = nullptr;
