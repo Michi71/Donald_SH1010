@@ -5,6 +5,8 @@
 // function button with its lamp.
 #pragma once
 
+#include "Skin.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -53,6 +55,7 @@ class PanelKeyboard final : public juce::MidiKeyboardComponent {
 class Wheel final : public juce::Component {
   public:
     Wheel(std::atomic<float>& target, bool springsBack, const juce::String& caption);
+    ~Wheel() override;
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
@@ -76,6 +79,7 @@ void drawLamp(juce::Graphics& g, juce::Rectangle<float> area, bool on);
 class PanelLook final : public juce::LookAndFeel_V4 {
   public:
     PanelLook();
+    ~PanelLook() override;
     void drawLinearSlider(juce::Graphics&, int x, int y, int width, int height, float sliderPos, float minSliderPos, float maxSliderPos,
                           juce::Slider::SliderStyle, juce::Slider&) override;
     void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height, float sliderPosProportional, float rotaryStartAngle,
@@ -88,6 +92,9 @@ class PanelLook final : public juce::LookAndFeel_V4 {
     juce::Font getLabelFont(juce::Label&) override; // the figures of a number box
     juce::Font getComboBoxFont(juce::ComboBox&) override { return panelFont(14.0f); }
     juce::Font getPopupMenuFont() override { return panelFont(15.0f); }
+
+  private:
+    skin::Hold pictures_; // the pictures stay while a panel is open
 };
 
 // A slider or a knob with its caption underneath.

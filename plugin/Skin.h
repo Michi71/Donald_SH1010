@@ -30,6 +30,15 @@ namespace sh1010plug::skin {
 // The picture of that name (without ".png"), or an invalid image.
 const juce::Image& image(const juce::String& name);
 
+// Held by every panel that is open: the pictures are let go with the last
+// one, and not when the library is unloaded, after JUCE has shut down.
+struct Hold {
+    Hold();
+    ~Hold();
+    Hold(const Hold&) = delete;
+    Hold& operator=(const Hold&) = delete;
+};
+
 // Draws the picture into the area, keeping its proportions; false if there is none.
 bool draw(juce::Graphics& g, const juce::String& name, juce::Rectangle<float> area);
 

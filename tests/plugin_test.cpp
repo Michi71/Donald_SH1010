@@ -10,6 +10,7 @@
 #include "FactoryPresets.h"
 #include "Parameters.h"
 #include "PatchImport.h"
+#include "PanelComponents.h"
 #include "PluginEditor.h"
 #include "StepEditor.h"
 #include "PluginProcessor.h"
@@ -727,4 +728,118 @@ TEST_CASE("a state with values that are not numbers leaves the panel and the sou
     }
     CHECK(finite);
     CHECK(peak > 0.01f);
+}
+
+TEST_CASE("a block longer than the host announced sounds as one of the announced length", "[plugin][modern]") {
+    const auto play = [](int announced) {
+        DonaldSH1010Processor p;
+        setChoice(p, sh1010plug::id::chorus, 1);
+        p.apvts.getParameter(sh1010plug::id::delayMix)->setValueNotifyingHost(0.4f);
+        p.prepareToPlay(48000.0, announced);
+        juce::AudioBuffer<float> buffer(2, 5000);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 57, 0.8f), 10);
+        midi.addEvent(juce::MidiMessage::noteOff(1, 57), 1024); // at the seam of two parts
+        midi.addEvent(juce::MidiMessage::noteOn(1, 64, 0.8f), 3000);
+        midi.addEvent(juce::MidiMessage::noteOff(1, 64), 9000); // beyond the block: taken at its end
+        buffer.clear();
+        p.processBlock(buffer, midi);
+        std::vector<float> out(buffer.getReadPointer(0), buffer.getReadPointer(0) + 5000);
+        out.insert(out.end(), buffer.getReadPointer(1), buffer.getReadPointer(1) + 5000);
+        juce::MidiBuffer none;
+        buffer.clear();
+        p.processBlock(buffer, none);
+        out.push_back(buffer.getMagnitude(0, 4000, 1000)); // the last note has been let go
+        return out;
+    };
+    const auto whole = play(8192), parts = play(64); // the second one renders in parts of 1024
+    REQUIRE(whole.size() == parts.size());
+    float most = 0.0f, apart = 0.0f;
+    for (size_t i = 0; i < whole.size(); ++i) {
+        most = std::max(most, std::abs(whole[i]));
+        apart = std::max(apart, std::abs(whole[i] - parts[i]));
+    }
+    CHECK(most > 0.05f);
+    CHECK(apart < 1.0e-3f * most);
+}
+
+TEST_CASE("a block without channels or without samples still takes its notes", "[plugin][modern]") {
+    for (const bool noChannels : {true, false}) {
+        DonaldSH1010Processor p;
+        p.apvts.getParameter(sh1010plug::id::envR)->setValueNotifyingHost(0.0f);
+        p.prepareToPlay(48000.0, 512);
+        juce::AudioBuffer<float> empty(noChannels ? 0 : 2, noChannels ? 512 : 0), buffer(2, 512);
+        const auto level = [&] {
+            juce::MidiBuffer none;
+            float peak = 0.0f;
+            for (int block = 0; block < 8; ++block) {
+                buffer.clear();
+                p.processBlock(buffer, none);
+                peak = std::max(peak, buffer.getMagnitude(0, 512));
+            }
+            return peak;
+        };
+        INFO((noChannels ? "no channels" : "no samples"));
+        juce::MidiBuffer on, off;
+        on.addEvent(juce::MidiMessage::noteOn(1, 57, 0.8f), 0);
+        p.processBlock(empty, on);
+        CHECK(level() > 0.05f);
+        off.addEvent(juce::MidiMessage::noteOff(1, 57), 0);
+        p.processBlock(empty, off);
+        for (int i = 0; i < 6; ++i) level(); // the release
+        CHECK(level() < 1.0e-3f); // no note is left hanging
+    }
+}
+
+TEST_CASE("a patch comes back from a saved state to the last digit", "[plugin][memory]") {
+    const char* ids[] = {sh1010plug::id::vcfFreq, sh1010plug::id::vcfRes, sh1010plug::id::envA, sh1010plug::id::mixSaw, sh1010plug::id::lfoRate};
+    const float set[] = {0.123456f, 0.33333334f, 1.0e-5f, 0.87654321f, 0.7071068f};
+    juce::MemoryBlock saved;
+    std::vector<float> written;
+    {
+        DonaldSH1010Processor a;
+        for (size_t i = 0; i < 5; ++i) a.apvts.getParameter(ids[i])->setValueNotifyingHost(set[i]);
+        for (const char* id : ids) written.push_back(a.apvts.getRawParameterValue(id)->load());
+        a.writePatch(7);
+        a.getStateInformation(saved);
+    }
+    CHECK(saved.getSize() < 200000); // and the state has not grown fat on digits
+    DonaldSH1010Processor b;
+    b.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    b.selectPatch(0);
+    b.selectPatch(7);
+    for (size_t i = 0; i < 5; ++i) {
+        INFO(ids[i]);
+        CHECK(b.apvts.getRawParameterValue(ids[i])->load() == written[i]);
+    }
+}
+
+TEST_CASE("the bender springs back when its window closes, and the panel opens a second time", "[plugin][modern]") {
+    std::atomic<float> bend{0.6f}, mod{0.6f}; // as held by the mouse
+    {
+        sh1010plug::Wheel bender(bend, true, "BEND"), wheel(mod, false, "MOD");
+    }
+    CHECK(bend.load() == 0.0f);
+    CHECK(mod.load() == 0.6f); // the modulation wheel stays where it was put
+
+    // The pictures and the typefaces go with the last panel and are there again for the next.
+    DonaldSH1010Processor p;
+    for (int time = 0; time < 2; ++time) {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
+        REQUIRE(editor != nullptr);
+        CHECK(sh1010plug::panelFont(12.0f).getTypefacePtr() != nullptr);
+        juce::Image picture(juce::Image::ARGB, 200, 100, true);
+        juce::Graphics g(picture);
+        editor->paintEntireComponent(g, true);
+        CHECK(picture.getPixelAt(100, 20).getAlpha() == 255);
+    }
+}
+
+TEST_CASE("a pattern file with numbers too long to hold is read without harm", "[plugin][patch]") {
+    const juce::String digits = juce::String::repeatedString("9", 40);
+    const auto pattern = sh1010plug::parseSh01aPattern("END_STEP\t= " + digits + "\nSTEP 1\t= REST=0 TIE=0 NOTE=" + digits + ":96\nSTEP " + digits + "\t= REST=1 TIE=0\n");
+    REQUIRE(pattern.steps.size() == static_cast<size_t>(sh1010::Cpu::kMaxSteps));
+    CHECK(pattern.steps[0].note == 127);
+    CHECK(pattern.steps[1].rest);
+    CHECK_FALSE(sh1010plug::parseSh01aPatch("VCF FREQ\t= " + digits + "\n").valid());
 }

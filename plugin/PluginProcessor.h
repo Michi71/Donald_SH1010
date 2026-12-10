@@ -127,7 +127,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     sh1010::Chorus chorus_;
     sh1010::Ensemble ensemble_;
     sh1010::Delay delay_;
-    juce::AudioBuffer<float> scratch_; // the unison's side signal, and a second channel when the host gives one only
+    static constexpr int kScratchSamples = 1024;
+    juce::AudioBuffer<float> scratch_{3, kScratchSamples}; // the unison's side signal, and the channels the host does not give
 
     juce::String tuningText_, tuningName_; // message thread, guarded by memoryLock_
     std::array<float, 128> pendingTuning_{};

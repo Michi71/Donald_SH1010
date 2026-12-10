@@ -9,6 +9,10 @@ namespace {
 
 using namespace sh1010plug;
 
+// The text of a patch or a scale. These are small: a file of more than a megabyte is none of them, and is not
+// read into memory to find that out.
+juce::String smallFileText(const juce::File& file) { return file.getSize() <= 1024 * 1024 ? file.loadFileAsString() : juce::String(); }
+
 constexpr int kWidth = 1348;
 constexpr int kMargin = 14;
 constexpr int kTitleHeight = 46;
@@ -448,7 +452,7 @@ void DonaldSH1010Editor::chooseTuning() {
                                    [this](const juce::FileChooser& chooser) {
                                        const auto file = chooser.getResult();
                                        if (!file.existsAsFile()) return; // cancelled
-                                       if (!processor_.loadTuning(file.loadFileAsString(), file.getFileNameWithoutExtension()))
+                                       if (!processor_.loadTuning(smallFileText(file), file.getFileNameWithoutExtension()))
                                            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Tuning",
                                                                                   file.getFileName() + " is not a scale of the Scala format.");
                                    });
@@ -461,7 +465,7 @@ void DonaldSH1010Editor::loadPatch() {
                                [this](const juce::FileChooser& chooser) {
                                    const auto file = chooser.getResult();
                                    if (!file.existsAsFile()) return; // cancelled
-                                   const auto text = file.loadFileAsString();
+                                   const auto text = smallFileText(file);
                                    if (const auto patch = sh1010plug::parseSh01aPatch(text); patch.valid()) {
                                        sh1010plug::applyPatch(patch, processor_.apvts);
                                        return;

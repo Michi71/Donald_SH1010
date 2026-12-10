@@ -352,3 +352,24 @@ TEST_CASE("a step can slide from the one before, and have a length of its own", 
     CHECK_FALSE(cpu.glide());
     CHECK(std::abs(cpu.gateLength() - 0.8f) < 1.0e-4f);
 }
+
+TEST_CASE("a sequence given while loading is loaded on from its end, and its notes lie within the keys", "[cpu][modern]") {
+    Cpu cpu;
+    cpu.setSeq(Cpu::Seq::Load);
+    for (const int key : {60, 62, 64, 65, 67}) {
+        cpu.keyDown(key);
+        cpu.keyUp(key);
+    }
+    REQUIRE(cpu.sequenceLength() == 5);
+
+    Cpu::Step given[2];
+    given[0].note = 48;
+    given[1].note = 200; // as a damaged state might hold
+    cpu.setSequence(given, 2);
+    CHECK(cpu.step(1).note == 127);
+    cpu.keyDown(72);
+    cpu.keyUp(72);
+    CHECK(cpu.sequenceLength() == 3); // not six, with three of the old steps back
+    CHECK(cpu.step(0).note == 48);
+    CHECK(cpu.step(2).note == 72);
+}

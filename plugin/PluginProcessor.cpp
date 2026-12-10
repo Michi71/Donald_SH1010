@@ -23,6 +23,14 @@ const juce::Identifier kVersionProperty{"stateVersion"};
 // 2: the VCO range gained 64' and 32' below 16'.
 constexpr int kStateVersion = 2;
 
+// A value of a patch with as few digits as read back to the very same float.
+juce::String exactText(float value) {
+    if (!std::isfinite(value)) return "0";
+    for (int digits = 1; digits < 9; ++digits)
+        if (const auto text = juce::String::toDecimalStringWithSignificantFigures(value, digits); juce::exactlyEqual(text.getFloatValue(), value)) return text;
+    return juce::String::toDecimalStringWithSignificantFigures(value, 9);
+}
+
 // The controllers of the SH-01A's list, by parameter. Switches take the
 // controller's range in equal parts.
 struct ControlMap {
@@ -234,7 +242,7 @@ void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock
     chorus_.prepare(sampleRate);
     ensemble_.prepare(sampleRate);
     delay_.prepare(sampleRate);
-    scratch_.setSize(2, juce::jmax(64, samplesPerBlock));
+    scratch_.setSize(3, juce::jmax(kScratchSamples, samplesPerBlock)); // processBlock never makes it larger
     keyboardState.reset();
 }
 
@@ -291,18 +299,17 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
-    if (numChannels == 0) return;
 
     if (clearKeyShift_.exchange(false, std::memory_order_relaxed)) synth_.cpu().setKeyShift(0);
-    if (const float bend = wheelBend.load(std::memory_order_relaxed); bend != wheelBendSent_) {
+    if (const float bend = wheelBend.load(std::memory_order_relaxed); !juce::exactlyEqual(bend, wheelBendSent_)) {
         wheelBendSent_ = bend;
-        midi.addEvent(juce::MidiMessage::pitchWheel(1, juce::jlimit(0, 16383, juce::roundToInt(8192.0f + bend * 8191.0f))), 0);
+        handleMidi(juce::MidiMessage::pitchWheel(1, juce::jlimit(0, 16383, juce::roundToInt(8192.0f + bend * 8191.0f)))); // not through the host's buffer, which might have to grow
     }
-    if (const float mod = wheelMod.load(std::memory_order_relaxed); mod != wheelModSent_) {
+    if (const float mod = wheelMod.load(std::memory_order_relaxed); !juce::exactlyEqual(mod, wheelModSent_)) {
         wheelModSent_ = mod;
-        midi.addEvent(juce::MidiMessage::controllerEvent(1, 1, juce::jlimit(0, 127, juce::roundToInt(mod * 127.0f))), 0);
+        handleMidi(juce::MidiMessage::controllerEvent(1, 1, juce::jlimit(0, 127, juce::roundToInt(mod * 127.0f))));
     }
-    keyboardState.processNextMidiBuffer(midi, 0, numSamples, true);
+    if (numSamples > 0) keyboardState.processNextMidiBuffer(midi, 0, numSamples, true); // an empty block leaves the keys for the next
 
     {
         const juce::SpinLock::ScopedTryLockType lock(sequenceLock_);
@@ -313,6 +320,9 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
                 synth_.cpu().setSequence(pendingSequence_.steps.data(), pendingSequence_.length);
             if (pendingSetsKeyShift_) synth_.cpu().setKeyShift(pendingSequence_.keyShift);
             sequencePending_ = false;
+            // What the editor and a saved state read is the new sequence from here on, not only after this block.
+            sequenceMirror_ = pendingSequence_;
+            sequenceMirror_.keyShift = synth_.cpu().keyShift();
         }
         if (lock.isLocked() && tuningPending_ != 0) {
             synth_.setTuning(tuningPending_ == 1 ? pendingTuning_.data() : nullptr);
@@ -353,44 +363,54 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         synth_.setLfoSync(false, 0.0);
     }
 
-    scratch_.setSize(2, numSamples, false, false, true);
-    float* out = buffer.getWritePointer(0);
-    float* side = scratch_.getWritePointer(0);
-    float* right = numChannels >= 2 ? buffer.getWritePointer(1) : scratch_.getWritePointer(1);
-    int position = 0;
-    for (const auto meta : midi) {
-        const int at = juce::jlimit(0, numSamples, meta.samplePosition);
-        if (at > position) {
-            synth_.render(out + position, at - position, side + position);
-            position = at;
-        }
-        handleMidi(meta.getMessage());
-    }
-    if (numSamples > position) synth_.render(out + position, numSamples - position, side + position);
-
-    // While loading, the button is REST: it has stored its rest by now and comes up again.
-    if (synth_.cpu().keyTransposeButton() && synth_.cpu().seq() == sh1010::Cpu::Seq::Load) releaseKeyTranspose_.store(true, std::memory_order_relaxed);
-
-    // Two channels: DOUBLING makes them of the one voice, the unison's width
-    // lies between them, then chorus and delay. A single output gets their sum.
-    doubling_.process(out, out, right, numSamples, reader_.doubling());
-    for (int i = 0; i < numSamples; ++i) {
-        out[i] += side[i];
-        right[i] -= side[i];
-    }
     const int chorus = reader_.chorus(); // 1..3 the chorus, 4 the ensemble
-    chorus_.process(out, right, numSamples, chorus < 4 ? chorus : 0);
-    ensemble_.process(out, right, numSamples, chorus == 4);
     static constexpr double beats[] = {0.0, 1.0, 0.75, 0.5, 1.0 / 3.0, 0.25};
     const int delaySync = juce::jlimit(0, 5, reader_.delaySync());
     const double delayBpm = reader_.clockSource() == 2 ? reader_.tempo() : bpm; // the instrument's own tempo, or the host's
     const double delaySeconds = delaySync > 0 ? beats[delaySync] * 60.0 / delayBpm : 0.02 * std::pow(75.0, static_cast<double>(reader_.delayTime()));
-    delay_.process(out, right, numSamples, delaySeconds, reader_.delayFeedback(), reader_.delayMix());
-    if (numChannels >= 2) {
-        for (int channel = 2; channel < numChannels; ++channel) buffer.clear(channel, 0, numSamples);
-    } else {
-        for (int i = 0; i < numSamples; ++i) out[i] = 0.5f * (out[i] + right[i]);
-    }
+
+    // The block in parts no longer than the scratch buffer: a host may send more than it announced, and nothing
+    // is allocated here. A block without samples or without channels still takes its MIDI.
+    const int capacity = scratch_.getNumSamples();
+    auto event = midi.begin();
+    int start = 0;
+    do {
+        const int count = juce::jmin(capacity, numSamples - start);
+        const bool last = start + count >= numSamples;
+        float* side = scratch_.getWritePointer(0);
+        float* out = numChannels >= 1 ? buffer.getWritePointer(0) + start : scratch_.getWritePointer(2);
+        float* right = numChannels >= 2 ? buffer.getWritePointer(1) + start : scratch_.getWritePointer(1);
+        int position = 0;
+        for (; event != midi.end(); ++event) {
+            const auto meta = *event;
+            if (!last && meta.samplePosition >= start + count) break; // of a later part
+            const int at = juce::jlimit(0, count, meta.samplePosition - start);
+            if (at > position) {
+                synth_.render(out + position, at - position, side + position);
+                position = at;
+            }
+            handleMidi(meta.getMessage());
+        }
+        if (count > position) synth_.render(out + position, count - position, side + position);
+
+        // Two channels: DOUBLING makes them of the one voice, the unison's width
+        // lies between them, then chorus and delay. A single output gets their sum.
+        doubling_.process(out, out, right, count, reader_.doubling());
+        for (int i = 0; i < count; ++i) {
+            out[i] += side[i];
+            right[i] -= side[i];
+        }
+        chorus_.process(out, right, count, chorus < 4 ? chorus : 0);
+        ensemble_.process(out, right, count, chorus == 4);
+        delay_.process(out, right, count, delaySeconds, reader_.delayFeedback(), reader_.delayMix());
+        if (numChannels == 1)
+            for (int i = 0; i < count; ++i) out[i] = 0.5f * (out[i] + right[i]);
+        start += count;
+    } while (start < numSamples);
+    for (int channel = 2; channel < numChannels; ++channel) buffer.clear(channel, 0, numSamples);
+
+    // While loading, the button is REST: it has stored its rest by now and comes up again.
+    if (synth_.cpu().keyTransposeButton() && synth_.cpu().seq() == sh1010::Cpu::Seq::Load) releaseKeyTranspose_.store(true, std::memory_order_relaxed);
 
     // ---- What the message thread wants to know
     const auto& cpu = synth_.cpu();
@@ -481,7 +501,7 @@ void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
         const juce::ScopedLock lock(memoryLock_);
         for (int slot = 0; slot < kMemorySlots; ++slot) {
             juce::StringArray values;
-            for (const float value : patches_[static_cast<size_t>(slot)]) values.add(juce::String(value, 4));
+            for (const float value : patches_[static_cast<size_t>(slot)]) values.add(exactText(value));
             memory.setProperty("patch" + juce::String(slot), values.joinIntoString(" "), nullptr);
             if (patchNames_[static_cast<size_t>(slot)].isNotEmpty()) memory.setProperty("name" + juce::String(slot), patchNames_[static_cast<size_t>(slot)], nullptr);
             if (patterns_[static_cast<size_t>(slot)].length > 0)

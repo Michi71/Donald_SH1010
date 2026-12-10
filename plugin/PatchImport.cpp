@@ -10,6 +10,10 @@ namespace sh1010plug {
 
 namespace {
 
+// The whole number at the head of the text. No more than nine characters are read: a file may hold a row of
+// digits as long as it likes, and a number that long would run over.
+int number(const juce::String& text) { return text.substring(0, 9).getIntValue(); }
+
 // "Name<tab>= value" per line.
 std::map<juce::String, int> readLines(const juce::String& text) {
     std::map<juce::String, int> values;
@@ -18,7 +22,7 @@ std::map<juce::String, int> readLines(const juce::String& text) {
         if (equals <= 0) continue;
         const auto value = line.substring(equals + 1).trim();
         if (value.isEmpty() || !value.containsOnly("0123456789")) continue; // e.g. "AsgnChord 2 = SW=0,SHIFT=0"
-        values[line.substring(0, equals).trim()] = value.getIntValue();
+        values[line.substring(0, equals).trim()] = number(value);
     }
     return values;
 }
@@ -48,8 +52,8 @@ ImportedPatch parseSh01aPatch(const juce::String& text) {
         if (!line.startsWith("AsgnChord")) continue;
         const auto key = line.upToFirstOccurrenceOf("=", false, false).trim();
         const auto rest = line.fromFirstOccurrenceOf("=", false, false);
-        chords[key] = {rest.fromFirstOccurrenceOf("SW=", false, false).getIntValue(),
-                       rest.fromFirstOccurrenceOf("SHIFT=", false, false).getIntValue()};
+        chords[key] = {number(rest.fromFirstOccurrenceOf("SW=", false, false)),
+                       number(rest.fromFirstOccurrenceOf("SHIFT=", false, false))};
     }
     // Every patch file carries these; without them it is something else.
     if (in.count("VcfCutoff") == 0 || in.count("EnvDecay") == 0 || in.count("VcoRange") == 0) return patch;
@@ -113,13 +117,13 @@ ImportedPattern parseSh01aPattern(const juce::String& text) {
         const auto key = line.upToFirstOccurrenceOf("=", false, false).trim();
         const auto value = line.fromFirstOccurrenceOf("=", false, false).trim();
         if (key == "END_STEP") {
-            last = value.getIntValue();
+            last = number(value);
         } else if (key.startsWith("STEP ")) {
             sh1010::Cpu::Step step;
-            step.rest = value.fromFirstOccurrenceOf("REST=", false, false).getIntValue() != 0;
-            step.tie = value.fromFirstOccurrenceOf("TIE=", false, false).getIntValue() != 0;
-            if (value.contains("NOTE=")) step.note = static_cast<uint8_t>(juce::jlimit(0, 127, value.fromFirstOccurrenceOf("NOTE=", false, false).getIntValue()));
-            steps[key.substring(5).getIntValue()] = step;
+            step.rest = number(value.fromFirstOccurrenceOf("REST=", false, false)) != 0;
+            step.tie = number(value.fromFirstOccurrenceOf("TIE=", false, false)) != 0;
+            if (value.contains("NOTE=")) step.note = static_cast<uint8_t>(juce::jlimit(0, 127, number(value.fromFirstOccurrenceOf("NOTE=", false, false))));
+            steps[number(key.substring(5))] = step;
         }
     }
     if (last < 0 || steps.empty()) return pattern;

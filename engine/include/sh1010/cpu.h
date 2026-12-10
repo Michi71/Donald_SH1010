@@ -255,8 +255,12 @@ class Cpu {
     const Step& step(int index) const { return steps_[static_cast<size_t>(index)]; }
     void setSequence(const Step* steps, int count) {
         length_ = count < 0 ? 0 : (count > kMaxSteps ? kMaxSteps : count);
-        for (int i = 0; i < length_; ++i) steps_[static_cast<size_t>(i)] = steps[i];
+        for (int i = 0; i < length_; ++i) {
+            steps_[static_cast<size_t>(i)] = steps[i];
+            if (steps_[static_cast<size_t>(i)].note > 127) steps_[static_cast<size_t>(i)].note = 127; // a damaged state may hold anything
+        }
         playPos_ = -1;
+        if (loadPos_ > length_) loadPos_ = length_; // while loading: the next step follows these, not the ones that were there
     }
     void setKeyShift(int semitones) { keyShift_ = semitones; }
     // Not in the SH-101: the steps are changed while the sequence runs on

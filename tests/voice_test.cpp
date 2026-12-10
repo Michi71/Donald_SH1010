@@ -12,6 +12,8 @@
 #include <sh1010/doubling.h>
 #include <sh1010/effects.h>
 #include <sh1010/scala.h>
+
+#include <clocale>
 #include <sh1010/synth.h>
 
 using namespace sh1010;
@@ -1146,4 +1148,29 @@ TEST_CASE("the unison's width puts as much on one side as on the other, for any 
         CHECK(rms(side) > 0.3f * rms(mid));
         CHECK(rms(left) == Catch::Approx(rms(right)).epsilon(0.03)); // with two voices one side was silent
     }
+}
+
+TEST_CASE("a Scala scale reads the same under a locale with a decimal comma", "[voice][modern]") {
+    const std::string text = "a fifth and an octave\n2\n701.955\n1200.0\n";
+    std::array<float, 128> plain{}, german{};
+    REQUIRE(parseScala(text, plain));
+    CHECK(plain[61] == Approx(6.01955f).margin(1.0e-4)); // 701.955 cents above middle C, one key up
+    const std::string before = std::setlocale(LC_NUMERIC, nullptr);
+    if (std::setlocale(LC_NUMERIC, "de_DE.UTF-8") == nullptr) {
+        WARN("no German locale on this machine: not checked");
+        return;
+    }
+    const bool read = parseScala(text, german);
+    std::setlocale(LC_NUMERIC, before.c_str());
+    REQUIRE(read);
+    CHECK(german == plain);
+
+    double value = 0.0;
+    CHECK(scalaNumber("-12.5e1 cents", value));
+    CHECK(value == Approx(-125.0));
+    CHECK(scalaNumber("3", value));
+    CHECK(value == 3.0);
+    CHECK_FALSE(scalaNumber("nan", value));
+    CHECK_FALSE(scalaNumber(".", value));
+    CHECK_FALSE(scalaNumber("", value));
 }

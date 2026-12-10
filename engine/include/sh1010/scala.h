@@ -15,6 +15,33 @@
 
 namespace sh1010 {
 
+// A decimal number at the head of the text, as strtod reads it, but with a
+// point whatever the locale of the process says: under a German one strtod
+// takes "701.955" for 701. False when no digit stands there.
+inline bool scalaNumber(const std::string& text, double& value) {
+    size_t at = 0;
+    const auto digit = [&] { return at < text.size() && text[at] >= '0' && text[at] <= '9'; };
+    const bool negative = at < text.size() && text[at] == '-';
+    if (at < text.size() && (text[at] == '-' || text[at] == '+')) ++at;
+    double mantissa = 0.0;
+    int digits = 0, scale = 0;
+    for (; digit(); ++at, ++digits) mantissa = mantissa * 10.0 + (text[at] - '0');
+    if (at < text.size() && text[at] == '.')
+        for (++at; digit(); ++at, ++digits, --scale) mantissa = mantissa * 10.0 + (text[at] - '0');
+    if (digits == 0) return false;
+    if (at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
+        size_t mark = at + 1;
+        const bool down = mark < text.size() && text[mark] == '-';
+        if (mark < text.size() && (text[mark] == '-' || text[mark] == '+')) ++mark;
+        int exponent = 0, places = 0;
+        for (; mark < text.size() && text[mark] >= '0' && text[mark] <= '9'; ++mark, ++places)
+            if (exponent < 10000) exponent = exponent * 10 + (text[mark] - '0');
+        if (places > 0) scale += down ? -exponent : exponent;
+    }
+    value = (negative ? -mantissa : mantissa) * std::pow(10.0, static_cast<double>(scale));
+    return true;
+}
+
 // offsets: for each MIDI note how far it lies from equal temperament, in
 // semitones. Returns false, leaving the table alone, when the text is not a
 // scale.
@@ -40,12 +67,12 @@ inline bool parseScala(const std::string& text, std::array<float, 128>& offsets)
         if (token.empty()) return false;
         double value = 0.0;
         if (token.find('.') != std::string::npos) { // cents
-            value = std::strtod(token.c_str(), &end);
-            if (end == token.c_str()) return false;
+            if (!scalaNumber(token, value)) return false;
         } else { // a ratio, or a whole number as n/1
             const size_t slash = token.find('/');
-            const double numerator = std::strtod(token.substr(0, slash).c_str(), &end);
-            const double denominator = slash == std::string::npos ? 1.0 : std::strtod(token.substr(slash + 1).c_str(), nullptr);
+            double numerator = 0.0, denominator = 1.0;
+            if (!scalaNumber(token.substr(0, slash), numerator)) return false;
+            if (slash != std::string::npos && !scalaNumber(token.substr(slash + 1), denominator)) return false;
             if (!(numerator > 0.0) || !(denominator > 0.0)) return false; // not a number fails here as well
             value = 1200.0 * std::log2(numerator / denominator);
         }

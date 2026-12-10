@@ -11,12 +11,25 @@ namespace {
 
 constexpr float kCaptionHeight = 16.0f;
 
+// The panel's typefaces, made when first asked for and let go with the last
+// PanelLook: a typeface must not outlive JUCE, as one kept to the unloading
+// of the library would. Message thread only.
+struct Faces {
+    juce::Typeface::Ptr regular, heavy, mono;
+};
+Faces& faces() {
+    static Faces all;
+    return all;
+}
+int looks = 0;
+
 juce::Typeface::Ptr face(bool bold) {
-    static const juce::Typeface::Ptr regular =
-        juce::Typeface::createSystemTypefaceFor(FontData::RobotoCondensedRegular_ttf, static_cast<size_t>(FontData::RobotoCondensedRegular_ttfSize));
-    static const juce::Typeface::Ptr heavy =
-        juce::Typeface::createSystemTypefaceFor(FontData::RobotoCondensedBold_ttf, static_cast<size_t>(FontData::RobotoCondensedBold_ttfSize));
-    return bold ? heavy : regular;
+    auto& all = faces();
+    if (all.regular == nullptr)
+        all.regular = juce::Typeface::createSystemTypefaceFor(FontData::RobotoCondensedRegular_ttf, static_cast<size_t>(FontData::RobotoCondensedRegular_ttfSize));
+    if (all.heavy == nullptr)
+        all.heavy = juce::Typeface::createSystemTypefaceFor(FontData::RobotoCondensedBold_ttf, static_cast<size_t>(FontData::RobotoCondensedBold_ttfSize));
+    return bold ? all.heavy : all.regular;
 }
 
 void drawCaption(juce::Graphics& g, const juce::String& text, juce::Rectangle<int> area) {
@@ -118,7 +131,12 @@ juce::Font panelFont(float height, bool bold) { return juce::Font(juce::FontOpti
 
 // ---- PanelLook ----------------------------------------------------------------
 
+PanelLook::~PanelLook() {
+    if (--looks == 0) faces() = {};
+}
+
 PanelLook::PanelLook() {
+    ++looks;
     setColour(juce::ComboBox::backgroundColourId, colour::header);
     setColour(juce::ComboBox::textColourId, colour::legend);
     setColour(juce::ComboBox::outlineColourId, colour::ink);
@@ -166,8 +184,8 @@ void PanelLook::drawPopupMenuBackground(juce::Graphics& g, int width, int height
 }
 
 juce::Font PanelLook::getLabelFont(juce::Label&) {
-    static const juce::Typeface::Ptr mono =
-        juce::Typeface::createSystemTypefaceFor(FontData::RobotoMonoRegular_ttf, static_cast<size_t>(FontData::RobotoMonoRegular_ttfSize));
+    auto& mono = faces().mono;
+    if (mono == nullptr) mono = juce::Typeface::createSystemTypefaceFor(FontData::RobotoMonoRegular_ttf, static_cast<size_t>(FontData::RobotoMonoRegular_ttfSize));
     return juce::Font(juce::FontOptions(mono).withHeight(15.5f));
 }
 
@@ -367,6 +385,11 @@ void SlideSwitch::mouseUp(const juce::MouseEvent&) { attachment_.endGesture(); }
 Wheel::Wheel(std::atomic<float>& target, bool springsBack, const juce::String& caption)
     : target_(target), springsBack_(springsBack), caption_(caption), value_(target.load()) {
     setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+}
+
+// A bender held while its window closes gets no mouseUp: it springs back all the same.
+Wheel::~Wheel() {
+    if (springsBack_) target_.store(0.0f, std::memory_order_relaxed);
 }
 
 juce::Rectangle<float> Wheel::slot() const {

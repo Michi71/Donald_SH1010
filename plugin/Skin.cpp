@@ -24,10 +24,22 @@ juce::Image load(const juce::String& name) {
     return {};
 }
 
+// message thread only
+std::map<juce::String, juce::Image>& pictures() {
+    static std::map<juce::String, juce::Image> cache;
+    return cache;
+}
+int holders = 0;
+
 } // namespace
 
+Hold::Hold() { ++holders; }
+Hold::~Hold() {
+    if (--holders == 0) pictures().clear();
+}
+
 const juce::Image& image(const juce::String& name) {
-    static std::map<juce::String, juce::Image> cache; // message thread only
+    auto& cache = pictures();
     const auto found = cache.find(name);
     if (found != cache.end()) return found->second;
     return cache.emplace(name, load(name)).first->second;
