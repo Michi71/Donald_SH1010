@@ -1,8 +1,16 @@
-# Donald SH1010 0.3.0
+# Donald SH1010 0.3.1
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## New in 0.3.1
+- Four factory patches for the sequencer in poly mode, each with a factory
+  pattern of chords in the pattern slot of the same number: 8-1 Chord
+  Stream, 8-2 Broken Glass, 8-3 Slide Brass and 8-4 Stab Machine. Select
+  patch and pattern, then press PLAY.
+- A project saved with an earlier version gets them in the slots it never
+  wrote to; its own patches and patterns stay.
 
 ## New in 0.3.0
 - The sequencer and the arpeggio play in poly mode: every step and every note
