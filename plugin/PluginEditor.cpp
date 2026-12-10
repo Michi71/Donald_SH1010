@@ -122,7 +122,7 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     place(lamp(id::seqMode, "LOAD", LampButton::Kind::Choice, 1), kButton);
     place(lamp(id::seqMode, "PLAY", LampButton::Kind::Choice, 2), kButton);
     endSection();
-    stepsArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 96).reduced(6, 4);
+    stepsArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 118).reduced(6, 4);
 
     beginSection("ARPEGGIO");
     place(lamp(id::arpMode, "UP", LampButton::Kind::Choice, 1), kButton);
@@ -130,15 +130,17 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     place(lamp(id::arpMode, "DOWN", LampButton::Kind::Choice, 3), kButton);
     place(lamp(id::arpMode, "RANDOM", LampButton::Kind::Choice, 4), kButton);
     place(lamp(id::arpMode, "AS PLAYED", LampButton::Kind::Choice, 5), kButton);
-    place(slide(id::arpOctaves, "OCTAVES", {"1", "2", "3", "4"}), 60);
+    cursorX_ += 18; // the switch stands apart from the row of buttons
+    place(slide(id::arpOctaves, "OCTAVES", {"1", "2", "3", "4"}), 46);
     endSection();
 
     beginSection("HOLD / KEY TRANSPOSE");
+    cursorX_ += (rest() - 2 * 78) / 2; // the two buttons in the middle of what is left of the row
     place(lamp(id::hold, "HOLD", LampButton::Kind::Toggle, 1, "LEGATO"), 78);
-    keyTransposeButton_ = place(lamp(id::keyTranspose, "KEY TRANSPOSE", LampButton::Kind::Momentary, 1, "REST"), 92);
+    keyTransposeButton_ = place(lamp(id::keyTranspose, "KEY TRANSPOSE", LampButton::Kind::Momentary, 1, "REST"), 78);
     keyTransposeButton_->lamp = [this] { return keyShift_ != 0; };
     endSection(rest());
-    keyShiftArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 96).reduced(6, 4);
+    keyShiftArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 118).reduced(6, 4);
 
     buildTitle();
     buildLayers();

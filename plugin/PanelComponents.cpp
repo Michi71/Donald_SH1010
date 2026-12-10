@@ -442,10 +442,12 @@ bool LampButton::lit() const {
 
 void LampButton::paint(juce::Graphics& g) {
     auto area = getLocalBounds().toFloat();
-    const auto lampArea = juce::Rectangle<float>(9.0f, 9.0f).withCentre({area.getCentreX(), 8.0f});
+    // lamp, key and legends stand in the middle of the height they are given
+    const float top = juce::jmax(0.0f, 0.5f * (area.getHeight() - 84.0f));
+    const auto lampArea = juce::Rectangle<float>(9.0f, 9.0f).withCentre({area.getCentreX(), top + 8.0f});
     drawLamp(g, lampArea, lit());
 
-    const auto key = juce::Rectangle<float>(area.getWidth() - 12.0f, 26.0f).withCentre({area.getCentreX(), 34.0f});
+    const auto key = juce::Rectangle<float>(area.getWidth() - 12.0f, 26.0f).withCentre({area.getCentreX(), top + 34.0f});
     const bool pressedPicture = down_ && skin::image("button_down").isValid();
     if (skin::image("button").isValid()) { // its corners kept, its middle stretched to the key's width
         skin::drawSliced(g, pressedPicture ? "button_down" : "button", key.expanded(3.0f).translated(0.0f, down_ && !pressedPicture ? 1.5f : 0.0f), 30);
@@ -458,10 +460,11 @@ void LampButton::paint(juce::Graphics& g) {
 
     g.setColour(colour::ink);
     g.setFont(panelFont(11.0f, true));
-    g.drawFittedText(caption_, juce::Rectangle<int>(0, 52, getWidth(), 14), juce::Justification::centred, 1, 0.7f);
+    const int legend = juce::roundToInt(top) + 52;
+    g.drawFittedText(caption_, juce::Rectangle<int>(0, legend, getWidth(), 14), juce::Justification::centred, 1, 0.7f);
     if (secondCaption_.isNotEmpty()) {
         g.setColour(colour::accent);
-        g.drawFittedText(secondCaption_, juce::Rectangle<int>(0, 66, getWidth(), 14), juce::Justification::centred, 1, 0.7f);
+        g.drawFittedText(secondCaption_, juce::Rectangle<int>(0, legend + 14, getWidth(), 14), juce::Justification::centred, 1, 0.7f);
     }
 }
 
