@@ -834,7 +834,7 @@ TEST_CASE("the bender springs back when its window closes, and the panel opens a
         std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
         REQUIRE(editor != nullptr);
         CHECK(sh1010plug::panelFont(12.0f).getTypefacePtr() != nullptr);
-        juce::Image picture(juce::Image::ARGB, 200, 100, true);
+        juce::Image picture(juce::Image::ARGB, 200, 100, true, juce::SoftwareImageType()); // the native type on Windows wants a graphics device
         juce::Graphics g(picture);
         editor->paintEntireComponent(g, true);
         CHECK(picture.getPixelAt(100, 20).getAlpha() == 255);
@@ -1049,4 +1049,18 @@ TEST_CASE("a state with the first factory patches only gets the later ones in it
     CHECK(choice(b, sh1010plug::id::lfoWave) == 5); // and so is what they made of an earlier one
     b.selectPatch(32);
     CHECK(b.apvts.getRawParameterValue(sh1010plug::id::vco2Sync)->load() > 0.5f);
+}
+
+TEST_CASE("a state brings a switch back that a host left between its two positions", "[plugin][state]") {
+    // A host may set any value from 0 to 1; a switch then reads as off while it holds, say, 0.36.
+    DonaldSH1010Processor p;
+    juce::MemoryBlock saved;
+    p.getStateInformation(saved);
+    for (const char* paramId : {sh1010plug::id::vco2Sync, sh1010plug::id::filterEnv, sh1010plug::id::lfoInvert}) {
+        auto* parameter = p.apvts.getParameter(paramId);
+        parameter->setValueNotifyingHost(0.36f);
+        CHECK(parameter->getValue() == Catch::Approx(0.36f));
+    }
+    p.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    for (const char* paramId : {sh1010plug::id::vco2Sync, sh1010plug::id::filterEnv, sh1010plug::id::lfoInvert}) CHECK(p.apvts.getParameter(paramId)->getValue() == 0.0f);
 }

@@ -634,6 +634,13 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     if (const auto tuning = state.getProperty("tuning").toString(); tuning.isEmpty() || !loadTuning(tuning, state.getProperty("tuningName").toString()))
         clearTuning();
     apvts.replaceState(state);
+    // A switch or a choice a host left between two of its positions reads as the nearer one, so the state finds
+    // nothing to change and the value in between would stay. Every parameter is put on the position it reads as.
+    for (auto* parameter : getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter)) {
+            const float value = ranged->convertTo0to1(apvts.getRawParameterValue(ranged->getParameterID())->load());
+            if (!juce::exactlyEqual(ranged->getValue(), value)) ranged->setValueNotifyingHost(value);
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DonaldSH1010Processor(); }
