@@ -2,6 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 //
 // Plugin-level checks: the processor as a host would see it.
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 #include <catch2/catch_approx.hpp>

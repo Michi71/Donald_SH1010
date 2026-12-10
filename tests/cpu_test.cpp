@@ -3,6 +3,9 @@
 //
 // The processor model: key assignment, hold, key transpose, arpeggio and
 // sequencer, each as the owner's manual describes it.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <catch2/catch_test_macros.hpp>
 
 #include <vector>

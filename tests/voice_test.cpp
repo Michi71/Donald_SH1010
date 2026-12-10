@@ -3,6 +3,10 @@
 //
 // The analogue voice and the way the processor model drives it: pitch,
 // sub oscillator, filter, envelope, portamento, and the clocked modes.
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <string>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
