@@ -1,8 +1,24 @@
-# Donald SH1010 0.2.0
+# Donald SH1010 0.3.0
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## New in 0.3.0
+- The sequencer and the arpeggio play in poly mode: every step and every note
+  of the arpeggio takes a voice of its own and rings out under the next.
+- Over a playing sequence the keys play along on the voices that are left.
+- A step may hold a chord of up to four notes. While loading in poly mode,
+  keys held together are one step; in the step editor a right click on a
+  step's note adds, removes or clears the notes of its chord. The other
+  assign modes play a step's first note.
+- A pattern file of the SH-01A with several notes to a step is read as
+  chords.
+- KEY TRANSPOSE works in poly mode too.
+- Fixed: after unison mode the voices of poly mode could keep the unison's
+  detune.
+- A sequence with chords is saved in a new format that 0.2.0 does not read;
+  one without them is saved as before.
 
 ## New in 0.2.0
 - MIDI learn: right click a fader, knob, slide switch, lamp button or one of
