@@ -23,7 +23,7 @@ and notch besides the low pass, 12 dB slope, filter FM; a second LFO, a
 third envelope and a modulation matrix of four rows; a step editor with
 slide, gate length, velocity, ratchet and chance per step; drive, doubling,
 phaser or flanger, chorus and ensemble, delay and reverb; Scala tunings; 64
-patch and pattern slots with 56 factory patches; sequencer and arpeggio in
+patch and pattern slots with 60 factory patches; sequencer and arpeggio in
 poly mode with chords to a step; MIDI learn (right click a
 control) and an about box (click the name). The sections below say what
 each part does.
@@ -152,14 +152,19 @@ instrument described above.
   host's 64 programs and answer to MIDI program changes. A patch holds the
   sound, not the performance (volume, tune, hold, arpeggio, sequencer, clock,
   velocity curve, trigger mode).
-- **Factory patches:** a new instance has 56 named patches in banks 1 to 7
+- **Factory patches:** a new instance has 60 named patches: banks 1 to 7
   (bass, lead, several voices, arpeggio/sequencer and effects; then the
   second oscillator, the wave oscillator, and the filter types, matrix and
-  newer effects); 1-1 is the panel's default sound, bank 8 is free. They
+  newer effects) and the first half of bank 8; 1-1 is the panel's default
+  sound, 8-5 to 8-8 are free. The four of bank 8 are made for the sequencer
+  in poly mode and come with a **factory pattern** each in the pattern slot
+  of the same number: select patch and pattern 8-1 (Chord Stream), 8-2
+  (Broken Glass), 8-3 (Slide Brass) or 8-4 (Stab Machine) and press PLAY. They
   were written for this instrument, none is taken from another one's sound
   bank. WRITE overwrites them like any slot; a patch keeps its name when it
-  is stored elsewhere. A project saved before banks 5 to 7 existed gets them
-  in those of their slots it never wrote to. The patches that use the
+  is stored elsewhere. A project saved before some of them existed gets them
+  in those of their slots it never wrote to, and the patterns in the
+  pattern slots that are empty. The patches that use the
   velocity (Hollow Keys, Velocity Brass) want KEY VELOCITY off FIXED.
 - **MIDI learn:** right click a fader, knob, slide switch, lamp button or
   one of the matrix's menus, choose *MIDI learn* and move a controller; the

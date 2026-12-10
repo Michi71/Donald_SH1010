@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+#include <sh1010/cpu.h>
+
 namespace sh1010plug {
 
 // A factory patch: its name and what it sets differently from the panel's
@@ -17,5 +19,14 @@ struct FactoryPreset {
 // The patches a new instance has in its first slots. They were written for
 // this instrument; none is taken from another one's sound bank.
 const std::vector<FactoryPreset>& factoryPresets();
+
+// A factory pattern: the sequencer's steps for the patch in the slot of the same number.
+struct FactoryPattern {
+    int slot;
+    std::vector<sh1010::Cpu::Step> steps;
+};
+
+// The patterns a new instance has: chords to a step, for the patches of bank 8 in poly mode.
+const std::vector<FactoryPattern>& factoryPatterns();
 
 } // namespace sh1010plug

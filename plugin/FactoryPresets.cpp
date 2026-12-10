@@ -2,6 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "FactoryPresets.h"
 
+#include <array>
+#include <cstdint>
+
 #include "Parameters.h"
 
 namespace sh1010plug {
@@ -71,8 +74,63 @@ const std::vector<FactoryPreset>& factoryPresets() {
         {"Cathedral", {{id::assignMode, 2.0f}, {id::polyVoices, 7.0f}, {id::mixSaw, 0.5f}, {id::mixPulse, 0.5f}, {id::pulseWidth, 0.5f}, {id::vcfFreq, 0.45f}, {id::vcfEnv, 0.15f}, {id::envA, 0.4f}, {id::envS, 0.8f}, {id::envR, 0.6f}, {id::highPass, 0.15f}, {id::reverbDecay, 0.9f}, {id::reverbDamp, 0.3f}, {id::reverbMix, 0.5f}}},
         {"Velocity Brass", {{id::assignMode, 2.0f}, {id::polyVoices, 5.0f}, {id::vcfFreq, 0.25f}, {id::vcfRes, 0.1f}, {id::vcfEnv, 0.4f}, {id::mod1Source, 5.0f}, {id::mod1Dest, 4.0f}, {id::mod1Amount, 0.5f}, {id::mod2Source, 1.0f}, {id::mod2Dest, 0.0f}, {id::mod2Amount, -0.03f}, {id::env3Decay, 0.2f}, {id::envA, 0.15f}, {id::envS, 0.6f}, {id::reverbMix, 0.15f}}},
         {"Aftertouch Lead", {{id::mixSaw, 0.8f}, {id::vco2Interval, 12.0f}, {id::vco2Sync, 1.0f}, {id::mod1Source, 6.0f}, {id::mod1Dest, 4.0f}, {id::mod1Amount, 0.4f}, {id::mod2Source, 7.0f}, {id::mod2Dest, 3.0f}, {id::mod2Amount, 1.0f}, {id::mod3Source, 7.0f}, {id::mod3Dest, 1.0f}, {id::mod3Amount, 0.3f}, {id::vcfFreq, 0.5f}, {id::vcfRes, 0.3f}, {id::vcfEnv, 0.3f}, {id::portaMode, 2.0f}, {id::portaTime, 0.2f}, {id::delaySync, 2.0f}, {id::delayMix, 0.25f}}},
+        // bank 8: for the sequencer in poly mode, each with the pattern of its slot (select both, then PLAY)
+        {"Chord Stream", {{id::assignMode, 2.0f}, {id::polyVoices, 7.0f}, {id::mixSaw, 0.26f}, {id::mixPulse, 0.33f}, {id::pulseWidth, 0.4f}, {id::vcfFreq, 0.32f}, {id::vcfRes, 0.2f}, {id::vcfEnv, 0.55f}, {id::envD, 0.42f}, {id::envS, 0.0f}, {id::envR, 0.5f}, {id::chorus, 1.0f}, {id::delaySync, 2.0f}, {id::delayFeedback, 0.4f}, {id::delayMix, 0.28f}, {id::reverbMix, 0.2f}}},
+        {"Broken Glass", {{id::assignMode, 2.0f}, {id::polyVoices, 7.0f}, {id::mixSaw, 0.0f}, {id::waveLevel, 0.48f}, {id::waveSet, 3.0f}, {id::wavePosition, 0.6f}, {id::waveOctave, 1.0f}, {id::mod1Source, 1.0f}, {id::mod1Dest, 7.0f}, {id::mod1Amount, -0.4f}, {id::env3Sustain, 1.0f}, {id::env3Attack, 0.4f}, {id::vcfFreq, 0.8f}, {id::vcfEnv, 0.0f}, {id::envD, 0.6f}, {id::envS, 0.0f}, {id::envR, 0.7f}, {id::delaySync, 2.0f}, {id::delayMix, 0.2f}, {id::reverbDecay, 0.7f}, {id::reverbMix, 0.35f}}},
+        {"Slide Brass", {{id::assignMode, 2.0f}, {id::polyVoices, 7.0f}, {id::mixSaw, 0.7f}, {id::mixPulse, 0.3f}, {id::pulseWidth, 0.3f}, {id::vcfFreq, 0.3f}, {id::vcfRes, 0.12f}, {id::vcfEnv, 0.4f}, {id::envA, 0.2f}, {id::envD, 0.5f}, {id::envS, 0.65f}, {id::envR, 0.4f}, {id::portaTime, 0.3f}, {id::chorus, 3.0f}, {id::reverbMix, 0.2f}}},
+        {"Stab Machine", {{id::assignMode, 2.0f}, {id::polyVoices, 7.0f}, {id::mixSaw, 0.24f}, {id::mixPulse, 0.24f}, {id::pulseWidth, 0.5f}, {id::mixSub, 0.12f}, {id::vcfFreq, 0.3f}, {id::vcfRes, 0.35f}, {id::vcfEnv, 0.6f}, {id::envD, 0.28f}, {id::envS, 0.0f}, {id::envR, 0.22f}, {id::delaySync, 2.0f}, {id::delayMix, 0.2f}}},
     };
     return presets;
+}
+
+namespace {
+
+using Step = sh1010::Cpu::Step;
+
+// A step: its note, the notes of its chord, how hard it is struck.
+Step play(int note, std::array<uint8_t, 3> chord = {}, int velocity = 100) {
+    Step step;
+    step.note = static_cast<uint8_t>(note);
+    step.chord = chord;
+    step.velocity = static_cast<uint8_t>(velocity);
+    return step;
+}
+Step rest() {
+    Step step;
+    step.rest = true;
+    return step;
+}
+// Joined to the step before without a new trigger: its voices move on.
+Step slide(Step step) {
+    step.slide = true;
+    return step;
+}
+Step with(Step step, int gate, int ratchet = 1, int chance = 100) {
+    step.gate = static_cast<uint8_t>(gate);
+    step.ratchet = static_cast<uint8_t>(ratchet);
+    step.chance = static_cast<uint8_t>(chance);
+    return step;
+}
+
+} // namespace
+
+const std::vector<FactoryPattern>& factoryPatterns() {
+    // The chords: D minor 7, B flat major 7, F major 7, C add 9, as a note and what sounds with it.
+    static const std::vector<FactoryPattern> patterns = {
+        // Chord Stream: plucked chords, three and three and two
+        {56, {play(50, {57, 60, 65}), rest(), rest(), play(50, {57, 60, 65}, 78), rest(), rest(), play(50, {57, 60, 65}, 90), rest(),
+              play(46, {53, 57, 62}), rest(), rest(), play(46, {53, 57, 62}, 78), rest(), play(48, {55, 60, 64}), rest(), play(48, {55, 62, 64}, 72)}},
+        // Broken Glass: single notes and pairs, each ringing on under the next
+        {57, {play(62), play(69, {}, 80), play(74, {77, 0, 0}), with(play(69, {}, 70), 0, 1, 70), play(65), play(72, {}, 80), play(76, {81, 0, 0}), play(72, {}, 70),
+              play(58), play(65, {}, 80), play(70, {74, 0, 0}), with(play(65, {}, 70), 0, 1, 70), play(60), play(67, {}, 80), play(72, {76, 0, 0}), play(67, {}, 70)}},
+        // Slide Brass: held chords that glide into the next
+        {58, {play(50, {57, 60, 65}), slide(play(50, {57, 60, 65})), slide(play(50, {57, 60, 65})), slide(play(53, {57, 60, 64})), slide(play(53, {57, 60, 64})), slide(play(53, {57, 60, 64})), rest(), rest(),
+              play(46, {53, 58, 62}), slide(play(46, {53, 58, 62})), slide(play(46, {53, 58, 62})), slide(play(48, {55, 60, 64})), slide(play(48, {55, 60, 64})), slide(play(48, {55, 60, 64})), rest(), with(play(48, {55, 60, 64}, 80), 40)}},
+        // Stab Machine: a bass note and short chords off the beat, some repeated, one left to chance
+        {59, {play(38, {}, 112), rest(), with(play(62, {65, 69, 72}), 30), rest(), play(38, {}, 104), with(play(62, {65, 69, 72}, 90), 40, 2), rest(), with(play(62, {65, 69, 72}, 80), 30, 1, 60),
+              play(36, {}, 112), rest(), with(play(60, {64, 67, 71}), 30), rest(), play(36, {}, 104), with(play(60, {64, 67, 71}, 90), 30), with(play(60, {64, 67, 71}, 85), 50, 3), rest()}},
+    };
+    return patterns;
 }
 
 } // namespace sh1010plug

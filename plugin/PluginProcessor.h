@@ -134,6 +134,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
   public: // the steps as the text a state keeps them in
     static juce::String encodeSteps(const Sequence& sequence);
     static Sequence decodeSteps(const juce::String& steps);
+    static Sequence factoryPattern(size_t slot); // empty where there is none
 
   private:
 

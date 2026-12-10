@@ -538,7 +538,7 @@ TEST_CASE("a tuning is kept with the state, and the effects make two channels", 
 
 TEST_CASE("every factory patch names parameters of a patch and sounds", "[plugin][memory][factory]") {
     const auto& factory = sh1010plug::factoryPresets();
-    REQUIRE(factory.size() == 56);
+    REQUIRE(factory.size() == 60);
     for (size_t slot = 0; slot < factory.size(); ++slot) {
         INFO(factory[slot].name);
         for (const auto& [paramId, value] : factory[slot].values) {
@@ -1270,4 +1270,87 @@ TEST_CASE("the plugin plays a chord step in poly mode and loads one from keys he
     CHECK(run(8) < 0.001f);
     set(sh1010plug::id::seqMode, 2.0f); // PLAY
     CHECK(run(800) > 0.01f); // more than four seconds: the sequence sounds in poly mode
+}
+
+TEST_CASE("the factory patterns play chords in their patches and stay below full scale", "[plugin][memory][factory][poly]") {
+    const auto& patterns = sh1010plug::factoryPatterns();
+    REQUIRE(patterns.size() == 4);
+    for (const auto& pattern : patterns) {
+        INFO("slot " << pattern.slot);
+        REQUIRE(static_cast<size_t>(pattern.slot) < sh1010plug::factoryPresets().size());
+        CHECK(pattern.steps.size() == 16);
+        int chords = 0;
+        for (const auto& step : pattern.steps) chords += step.chord[0] != 0 ? 1 : 0;
+        CHECK(chords >= 4);
+
+        DonaldSH1010Processor p;
+        p.setPlayConfigDetails(0, 2, 48000.0, 512);
+        p.prepareToPlay(48000.0, 512);
+        p.selectPatch(pattern.slot);
+        p.selectPattern(pattern.slot);
+        CHECK(p.sequence().length == 16);
+        CHECK(choice(p, sh1010plug::id::assignMode) == 2); // poly
+        juce::AudioBuffer<float> buffer(2, 512);
+        for (int block = 0; block < 10; ++block) { // the panel settles on the patch before PLAY is pressed
+            juce::MidiBuffer midi;
+            buffer.clear();
+            p.processBlock(buffer, midi);
+        }
+        setChoice(p, sh1010plug::id::seqMode, 2); // PLAY
+        float peak = 0.0f, loudest = 0.0f;
+        for (int block = 0; block < 94 * 12; ++block) { // twelve seconds: the pattern more than once at any tempo
+            juce::MidiBuffer midi;
+            buffer.clear();
+            p.processBlock(buffer, midi);
+            peak = juce::jmax(peak, buffer.getMagnitude(0, 512));
+            loudest = juce::jmax(loudest, buffer.getRMSLevel(0, 0, 512));
+        }
+        if (std::getenv("SH1010_LEVELS") != nullptr) std::printf("pattern %d peak %.2f rms %.2f\n", pattern.slot, static_cast<double>(peak), static_cast<double>(loudest));
+        CHECK(std::isfinite(peak));
+        CHECK(loudest > 0.01f);
+        CHECK(peak < 1.0f);
+    }
+}
+
+TEST_CASE("a state of 0.3.0 gets the patches and patterns of bank 8 in its untouched slots", "[plugin][memory][factory][poly]") {
+    juce::MemoryBlock saved;
+    {
+        DonaldSH1010Processor a;
+        setChoice(a, sh1010plug::id::lfoWave, 4);
+        a.writePatch(57); // a slot of the user's own, and a pattern of theirs
+        DonaldSH1010Processor::Sequence own;
+        own.length = 1;
+        own.steps[0].note = 71;
+        a.setSequence(own);
+        a.writePattern(58);
+        a.getStateInformation(saved);
+    }
+    // Make it a state of 0.3.0: marker 2, the slots of bank 8 as they were then (defaults, no names, no patterns).
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    REQUIRE(xml != nullptr);
+    auto* memory = xml->getChildByName("Memory");
+    REQUIRE(memory != nullptr);
+    memory->setAttribute("factory", 2);
+    const juce::String empty = memory->getStringAttribute("patch60");
+    for (const int slot : {56, 58, 59}) {
+        memory->removeAttribute("name" + juce::String(slot));
+        memory->setAttribute("patch" + juce::String(slot), empty);
+    }
+    for (const int slot : {56, 57, 59}) memory->removeAttribute("pattern" + juce::String(slot));
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary(*xml, old);
+
+    DonaldSH1010Processor b;
+    b.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+    CHECK(b.getProgramName(56) == "8-1 Chord Stream");
+    CHECK(b.getProgramName(59) == "8-4 Stab Machine");
+    b.selectPatch(57); // the user's own stays
+    CHECK(choice(b, sh1010plug::id::lfoWave) == 4);
+    b.selectPattern(56);
+    CHECK(b.sequence().length == 16);
+    CHECK(b.sequence().steps[0].chord == std::array<uint8_t, 3>{57, 60, 65});
+    b.selectPattern(58); // and their pattern
+    CHECK(b.sequence().length == 1);
+    CHECK(b.sequence().steps[0].note == 71);
+    CHECK(b.getProgramName(9) == "2-2 Square Lead");
 }

@@ -68,6 +68,7 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     for (size_t slot = 0; slot < patches_.size(); ++slot) {
         patches_[slot] = factoryPatch(slot);
         if (slot < factory.size()) patchNames_[slot] = factory[slot].name;
+        patterns_[slot] = factoryPattern(slot);
     }
     startTimerHz(50);
 }
@@ -80,7 +81,18 @@ DonaldSH1010Processor::PatchValues DonaldSH1010Processor::defaultPatch() const {
 }
 
 namespace {
-constexpr int kFactoryVersion = 2; // 1: banks 1 to 4, 2: banks 5 to 7 too
+constexpr int kFactoryVersion = 3; // 1: banks 1 to 4, 2: banks 5 to 7 too, 3: the first half of bank 8 with its patterns
+constexpr int kFactoryPatches[] = {0, 32, 56}; // how many of the factory patches a version had
+}
+
+DonaldSH1010Processor::Sequence DonaldSH1010Processor::factoryPattern(size_t slot) {
+    Sequence sequence;
+    for (const auto& pattern : sh1010plug::factoryPatterns())
+        if (static_cast<size_t>(pattern.slot) == slot) {
+            sequence.length = juce::jmin(static_cast<int>(pattern.steps.size()), sh1010::Cpu::kMaxSteps);
+            for (int i = 0; i < sequence.length; ++i) sequence.steps[static_cast<size_t>(i)] = pattern.steps[static_cast<size_t>(i)];
+        }
+    return sequence;
 }
 
 DonaldSH1010Processor::PatchValues DonaldSH1010Processor::factoryPatch(size_t slot) const {
@@ -612,7 +624,7 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     if (const auto memory = state.getChildWithName(kMemoryTag); memory.isValid()) {
         const auto defaults = defaultPatch();
         const auto& factory = sh1010plug::factoryPresets();
-        // 0: a state from before the factory patches; 1: one that has the first 32 of them only.
+        // 0: a state from before the factory patches; 1: one that has the first 32 of them only; 2: the first 56.
         const int factoryVersion = juce::jlimit(0, kFactoryVersion, static_cast<int>(memory.getProperty("factory", 0)));
         const juce::ScopedLock lock(memoryLock_);
         for (int slot = 0; slot < kMemorySlots; ++slot) {
@@ -624,7 +636,9 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
             patterns_[static_cast<size_t>(slot)] = decodeSteps(memory.getProperty("pattern" + juce::String(slot)).toString());
             patchNames_[static_cast<size_t>(slot)] = memory.getProperty("name" + juce::String(slot)).toString();
             // A state from before some of the factory patches: a slot of theirs never written to gets its factory patch.
-            const bool newer = factoryVersion == 0 || (factoryVersion == 1 && slot >= 32);
+            const bool newer = factoryVersion < kFactoryVersion && slot >= kFactoryPatches[factoryVersion];
+            // ... and an empty pattern slot its factory pattern, where the saving version had none yet
+            if (newer && factoryVersion < 3 && patterns_[static_cast<size_t>(slot)].length == 0) patterns_[static_cast<size_t>(slot)] = factoryPattern(static_cast<size_t>(slot));
             if (newer && factoryVersion < kFactoryVersion && static_cast<size_t>(slot) < factory.size() && patchNames_[static_cast<size_t>(slot)].isEmpty()) {
                 bool untouched = true;
                 for (size_t i = 0; i < patch.size(); ++i) untouched = untouched && std::abs(patch[i] - defaults[i]) < 1.0e-3f;
