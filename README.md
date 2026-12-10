@@ -101,11 +101,15 @@ instrument described above.
   host's 64 programs and answer to MIDI program changes. A patch holds the
   sound, not the performance (volume, tune, hold, arpeggio, sequencer, clock,
   velocity curve, trigger mode).
-- **Factory patches:** a new instance has 32 named patches in banks 1 to 4
-  (bass, lead, several voices, arpeggio/sequencer and effects); 1-1 is the
-  panel's default sound, banks 5 to 8 are free. They were written for this
-  instrument, none is taken from another one's sound bank. WRITE overwrites
-  them like any slot; a patch keeps its name when it is stored elsewhere.
+- **Factory patches:** a new instance has 56 named patches in banks 1 to 7
+  (bass, lead, several voices, arpeggio/sequencer and effects; then the
+  second oscillator, the wave oscillator, and the filter types, matrix and
+  newer effects); 1-1 is the panel's default sound, bank 8 is free. They
+  were written for this instrument, none is taken from another one's sound
+  bank. WRITE overwrites them like any slot; a patch keeps its name when it
+  is stored elsewhere. A project saved before banks 5 to 7 existed gets them
+  in those of their slots it never wrote to. The patches that use the
+  velocity (Hollow Keys, Velocity Brass) want KEY VELOCITY off FIXED.
 - **MENU** beside the patch: rename the selected patch (the host can do so
   too), set it or all 64 back to what the instrument came with, save the
   panel as a patch file (`.sh1010`, the parameters by name) and load such a

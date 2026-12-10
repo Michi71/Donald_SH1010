@@ -57,7 +57,7 @@ class Vcf {
         }
         if (type != FilterType::LowPass) {
             const float mixed = type == FilterType::BandPass ? 2.0f * (first - second) : (type == FilterType::HighPass ? driven - 2.0f * first + second : driven - 2.0f * first + 2.0f * second);
-            return 2.0f * kCeiling * saturate(mixed / (2.0f * kCeiling));
+            return kCeiling * saturate(mixed / kCeiling); // the same ceiling as the low pass, so that the resonance is no louder
         }
         // At the cutoff the second stage stands at twice the fourth: its
         // ceiling is twice as high, so that the oscillation keeps that ratio.

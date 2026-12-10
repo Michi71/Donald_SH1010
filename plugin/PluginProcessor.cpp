@@ -79,6 +79,10 @@ DonaldSH1010Processor::PatchValues DonaldSH1010Processor::defaultPatch() const {
     return values;
 }
 
+namespace {
+constexpr int kFactoryVersion = 2; // 1: banks 1 to 4, 2: banks 5 to 7 too
+}
+
 DonaldSH1010Processor::PatchValues DonaldSH1010Processor::factoryPatch(size_t slot) const {
     auto values = defaultPatch();
     const auto& factory = sh1010plug::factoryPresets();
@@ -558,7 +562,7 @@ void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
     state.removeChild(state.getChildWithName(kMemoryTag), nullptr);
     juce::ValueTree memory(kMemoryTag);
     memory.setProperty(kCurrentPatchProperty, currentPatch(), nullptr);
-    memory.setProperty("factory", 1, nullptr); // saved by a version that has factory patches
+    memory.setProperty("factory", kFactoryVersion, nullptr); // which of the factory patches the saving version had
     memory.setProperty(kCurrentPatternProperty, currentPattern(), nullptr);
     {
         const juce::ScopedLock lock(memoryLock_);
@@ -592,7 +596,8 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     if (const auto memory = state.getChildWithName(kMemoryTag); memory.isValid()) {
         const auto defaults = defaultPatch();
         const auto& factory = sh1010plug::factoryPresets();
-        const bool hasFactory = memory.hasProperty("factory");
+        // 0: a state from before the factory patches; 1: one that has the first 32 of them only.
+        const int factoryVersion = juce::jlimit(0, kFactoryVersion, static_cast<int>(memory.getProperty("factory", 0)));
         const juce::ScopedLock lock(memoryLock_);
         for (int slot = 0; slot < kMemorySlots; ++slot) {
             const auto values = juce::StringArray::fromTokens(memory.getProperty("patch" + juce::String(slot)).toString(), " ", "");
@@ -602,8 +607,9 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
                 if (const float value = values[static_cast<int>(i)].getFloatValue(); std::isfinite(value)) patch[i] = value; // "nan" is a number to the parser
             patterns_[static_cast<size_t>(slot)] = decodeSteps(memory.getProperty("pattern" + juce::String(slot)).toString());
             patchNames_[static_cast<size_t>(slot)] = memory.getProperty("name" + juce::String(slot)).toString();
-            // A state from before the factory patches: a slot never written to gets its factory patch.
-            if (!hasFactory && static_cast<size_t>(slot) < factory.size()) {
+            // A state from before some of the factory patches: a slot of theirs never written to gets its factory patch.
+            const bool newer = factoryVersion == 0 || (factoryVersion == 1 && slot >= 32);
+            if (newer && factoryVersion < kFactoryVersion && static_cast<size_t>(slot) < factory.size() && patchNames_[static_cast<size_t>(slot)].isEmpty()) {
                 bool untouched = true;
                 for (size_t i = 0; i < patch.size(); ++i) untouched = untouched && std::abs(patch[i] - defaults[i]) < 1.0e-3f;
                 if (untouched) {

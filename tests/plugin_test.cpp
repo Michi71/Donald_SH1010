@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 //
 // Plugin-level checks: the processor as a host would see it.
+#include <cstdio>
+#include <cstdlib>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -225,7 +227,7 @@ TEST_CASE("the memory keeps 64 patches and patterns and travels with the state",
         DonaldSH1010Processor a;
         CHECK(a.getNumPrograms() == 64);
         CHECK(a.getProgramName(9) == "2-2 Square Lead"); // a factory patch
-        CHECK(a.getProgramName(40) == "6-1");           // a free slot
+        CHECK(a.getProgramName(60) == "8-5");           // a free slot
         setChoice(a, sh1010plug::id::assignMode, 3);
         setChoice(a, sh1010plug::id::lfoWave, 4);
         a.writePatch(9);
@@ -520,7 +522,7 @@ TEST_CASE("a tuning is kept with the state, and the effects make two channels", 
 
 TEST_CASE("every factory patch names parameters of a patch and sounds", "[plugin][memory][factory]") {
     const auto& factory = sh1010plug::factoryPresets();
-    REQUIRE(factory.size() == 32);
+    REQUIRE(factory.size() == 56);
     for (size_t slot = 0; slot < factory.size(); ++slot) {
         INFO(factory[slot].name);
         for (const auto& [paramId, value] : factory[slot].values) {
@@ -549,6 +551,7 @@ TEST_CASE("every factory patch names parameters of a patch and sounds", "[plugin
             loudest = juce::jmax(loudest, buffer.getRMSLevel(0, 0, 512));
         }
         CAPTURE(peak, loudest);
+        if (std::getenv("SH1010_LEVELS") != nullptr) std::printf("%-20s peak %.2f rms %.2f\n", factory[slot].name, static_cast<double>(peak), static_cast<double>(loudest));
         CHECK(std::isfinite(peak));
         CHECK(loudest > 0.01f); // it is heard
         CHECK(peak < 1.0f);     // and stays below full scale
@@ -910,14 +913,14 @@ TEST_CASE("a patch is renamed, saved as a file, loaded into another slot and set
     CHECK(b.apvts.getRawParameterValue(sh1010plug::id::vcfRes)->load() <= 1.0f);
     CHECK(choice(b, sh1010plug::id::modFx) == 2);
 
-    // Back to the factory: a slot of the first four banks gets its patch and name, another one the defaults.
+    // Back to the factory: a slot with a factory patch gets its patch and name, another one the defaults.
     a.writePatch(9);
     a.restoreFactoryPatch(9);
     CHECK(a.getProgramName(9) == "2-2 Square Lead");
     CHECK(choice(a, sh1010plug::id::modFx) == 0); // the selected slot sets the panel
     b.restoreFactoryPatches();
     CHECK(b.getProgramName(20) == "3-5 " + juce::String(sh1010plug::factoryPresets()[20].name));
-    CHECK(b.getProgramName(40) == "6-1");
+    CHECK(b.getProgramName(60) == "8-5");
 }
 
 TEST_CASE("the second oscillator and the matrix reach the engine and are kept with a patch", "[plugin][modern]") {
@@ -998,4 +1001,49 @@ TEST_CASE("steps keep their ratchet and chance, and older steps load without the
     CHECK(panel.waveSet == sh1010::WaveSet::Hollow);
     CHECK(panel.waveLevel == Catch::Approx(0.6f));
     CHECK(panel.waveOctave == -2);
+}
+
+TEST_CASE("a state with the first factory patches only gets the later ones in its untouched slots", "[plugin][memory][factory]") {
+    juce::MemoryBlock saved;
+    {
+        DonaldSH1010Processor a;
+        setChoice(a, sh1010plug::id::lfoWave, 4);
+        a.writePatch(40); // one slot of the user's own among the later ones
+        a.changeProgramName(40, "");
+        a.selectPatch(1);
+        setChoice(a, sh1010plug::id::lfoWave, 5);
+        a.writePatch(1); // and a factory patch of the first ones, changed
+        a.getStateInformation(saved);
+    }
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    REQUIRE(xml != nullptr);
+    auto* memory = xml->getChildByName("Memory");
+    REQUIRE(memory != nullptr);
+    juce::String initPatch;
+    {
+        DonaldSH1010Processor fresh;
+        juce::MemoryBlock block;
+        fresh.getStateInformation(block);
+        const auto other = juce::AudioProcessor::getXmlFromBinary(block.getData(), static_cast<int>(block.getSize()));
+        initPatch = other->getChildByName("Memory")->getStringAttribute("patch63"); // a slot without a factory patch
+    }
+    memory->setAttribute("factory", 1);
+    for (int slot = 32; slot < 64; ++slot) {
+        memory->removeAttribute("name" + juce::String(slot));
+        if (slot != 40) memory->setAttribute("patch" + juce::String(slot), initPatch);
+    }
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary(*xml, old);
+
+    DonaldSH1010Processor b;
+    b.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+    CHECK(b.getProgramName(32) == "5-1 Sync Lead");
+    CHECK(b.getProgramName(55) == "7-8 Aftertouch Lead");
+    CHECK(b.getProgramName(40) == "6-1"); // the user's slot is left alone
+    b.selectPatch(40);
+    CHECK(choice(b, sh1010plug::id::lfoWave) == 4);
+    b.selectPatch(1);
+    CHECK(choice(b, sh1010plug::id::lfoWave) == 5); // and so is what they made of an earlier one
+    b.selectPatch(32);
+    CHECK(b.apvts.getRawParameterValue(sh1010plug::id::vco2Sync)->load() > 0.5f);
 }
