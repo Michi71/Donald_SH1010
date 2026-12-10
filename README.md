@@ -1,36 +1,85 @@
 # Donald SH1010
 
-A monophonic bass and lead synthesizer as a plugin and standalone app,
-modelled on a well-known 32-key analogue monosynth of 1982: one VCO with a sub
-oscillator and noise, a four-pole low-pass filter, one envelope, one LFO that
-doubles as the clock, an arpeggio and a 100-step sequencer. Built with JUCE on
-the Pamplejuce layout; VST3, AU (macOS), CLAP and Standalone.
+<img src="assets/icon/donald_sh1010_icon.png" alt="Donald SH1010 icon" width="128">
+
+![Donald SH1010 panel: the sections of the instrument from LFO to the envelope, the row of layer buttons with the VCO 2 / WAVE layer open, the pitch and mod wheels and the on-screen keyboard](docs/images/donald_sh1010.png)
+
+Donald SH1010 is a virtual-analogue synthesizer, as a plugin and standalone
+app, modelled on a well-known 32-key analogue monosynth of 1982 and extended
+beyond it. Sister project of Donald D500 and Kong M100: same build, its own
+engine.
 
 Donald SH1010 is an independent project. It is not affiliated with or
 endorsed by Roland Corporation; "SH-101" is mentioned only to describe the
 inspiration. "Donald SH1010" is a working title.
 
-## Repository layout
+**Version 0.1.0** – the core is the monosynth: one VCO with a sub oscillator
+and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
+as the clock, an arpeggio and a 100-step sequencer. With everything else
+switched off, that is what sounds. Around it: unison, up to eight voices and
+chord memory, MPE; a second oscillator with hard sync and a ring modulator;
+a wave oscillator with four sets of computed waveforms; band pass, high pass
+and notch besides the low pass, 12 dB slope, filter FM; a second LFO, a
+third envelope and a modulation matrix of four rows; a step editor with
+slide, gate length, velocity, ratchet and chance per step; drive, doubling,
+phaser or flanger, chorus and ensemble, delay and reverb; Scala tunings; 64
+patch and pattern slots with 56 factory patches. The sections below say what
+each part does.
 
-| Folder | Contents |
-|---|---|
-| `engine/` | The synthesizer (`namespace sh1010`), plain C++20, header-only, no JUCE |
-| `plugin/` | JUCE processor, parameters and the front panel |
-| `tests/` | Catch2 tests: processor model, voice, plugin |
-| `JUCE/`, `cmake/`, `modules/clap-juce-extensions/` | submodules: JUCE, the Pamplejuce cmake helpers, the CLAP wrapper |
+## Download
+
+[**Donald SH1010 0.1.0**](https://github.com/Michi71/Donald_SH1010/releases/tag/v0.1.0)
+– [latest release](https://github.com/Michi71/Donald_SH1010/releases/latest)
+
+| Platform | File | Formats |
+|---|---|---|
+| macOS (Apple silicon + Intel) | [DonaldSH1010-0.1.0-macOS.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.1.0/DonaldSH1010-0.1.0-macOS.zip) | VST3, AU, CLAP, Standalone |
+| Windows | [DonaldSH1010-0.1.0-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.1.0/DonaldSH1010-0.1.0-Windows.zip) | VST3, CLAP |
+| Linux | [DonaldSH1010-0.1.0-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.1.0/DonaldSH1010-0.1.0-Linux.zip) | VST3, CLAP, Standalone |
+
+Copy the plugin into your plug-in folder (macOS: `~/Library/Audio/Plug-Ins/VST3`,
+`Components` for AU, `CLAP`; Windows: `C:\Program Files\Common Files\VST3` and `CLAP`;
+Linux: `~/.vst3`, `~/.clap`). The binaries are not code-signed: on macOS, allow
+them under System Settings → Privacy & Security if Gatekeeper blocks them.
+There is no standalone app for Windows: unsigned, such an app is taken for an
+unwanted program by Microsoft Defender (seen with Kong M100). The VST3 and
+CLAP are not.
+
+Check a download against `SHA256SUMS.txt` from the release, or verify where it
+was built:
+
+```bash
+gh attestation verify DonaldSH1010-0.1.0-macOS.zip -R Michi71/Donald_SH1010
+```
 
 ## Building
 
 ```bash
+git clone --recursive https://github.com/Michi71/Donald_SH1010.git
+cd Donald_SH1010
 cmake -B Builds -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build Builds
 ctest --test-dir Builds --output-on-failure
 ```
 
-Requires CMake 3.25 or newer, Ninja and a C++20 compiler. The plugins land in
-`Builds/DonaldSH1010_artefacts/Release/`. `-DSH1010_LTO=OFF` turns off
-link-time optimisation for faster development builds. A picture of the panel:
-`SH1010_SNAPSHOT=/path/ui.png ./Builds/Tests "[.snapshot]"`.
+Requires CMake 3.25+, Ninja and a C++20 compiler. `-DSH1010_LTO=OFF` for faster
+development builds. Plugins land in `Builds/DonaldSH1010_artefacts/Release/`.
+A picture of the panel: `SH1010_SNAPSHOT=/path/ui.png ./Builds/Tests "[.snapshot]"`.
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `engine/` | the engine (`namespace sh1010`), plain C++20, header-only, no JUCE |
+| `plugin/` | JUCE processor, parameters and the front panel |
+| `tests/` | Catch2 tests: processor model, voice, plugin |
+| `tools/` | the icon's generator (`tools/icon`), CI helpers (`tools/ci`) |
+| `packaging/` | release notes and credits shipped with the binaries |
+| `assets/fonts/` | the panel's fonts (Roboto Condensed, Roboto Mono) with their licences |
+| `assets/skin/` | the panel's pictures |
+| `assets/icon/` | the icon (PNG and SVG, drawn by `tools/icon/make_icon.py`) |
+| `docs/` | the picture of the panel |
+| `JUCE/`, `cmake/`, `modules/clap-juce-extensions/` | submodules: JUCE, the Pamplejuce cmake helpers, the CLAP wrapper |
 
 ## What is modelled
 
@@ -348,7 +397,6 @@ service notes, schematic, ROM dump) are not part of the repository.
 - Not modelled yet: the pedal stopping the sequencer, the CV / gate jacks,
   and the test mode.
 
-## Licence
+## License
 
-AGPL-3.0-or-later, see [LICENSE](LICENSE). The fonts in `assets/fonts` have
-their own licences next to them.
+AGPL-3.0-or-later, see [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).

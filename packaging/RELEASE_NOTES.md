@@ -1,0 +1,28 @@
+# Donald SH1010 0.1.0
+
+A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
+extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
+Linux).
+
+## New in 0.1.0
+The first release.
+
+- The core: one VCO (sawtooth, pulse with width modulation, sub oscillator,
+  noise), a four-pole low-pass filter that oscillates, one envelope, an LFO
+  that doubles as the clock, an arpeggio and a 100-step sequencer with a step
+  editor (rest, tie, slide, gate length, velocity, ratchet and chance per
+  step). With the additions switched off the sound is that of the core.
+- Voices: mono, unison (2 to 8 voices, detune and width), poly (up to 8) and
+  chord memory; MPE.
+- A second oscillator (sawtooth, square or sine, hard sync, ring modulator)
+  and a wave oscillator with four sets of sixteen computed waveforms.
+- Filter: 24 or 12 dB low pass, band pass, high pass and notch, filter FM, a
+  high pass in front, an envelope of its own if wanted.
+- Modulation: a second LFO, a third envelope and a matrix of four rows.
+- Effects: drive, doubling, phaser or flanger, chorus and ensemble, delay,
+  reverb.
+- 64 patch and pattern slots; 56 factory patches in seven banks. Patches
+  are saved and loaded as files.
+- Scala tunings, master tune, host or own tempo with shuffle.
+
+The binaries are not code-signed. Windows gets VST3 and CLAP only.
