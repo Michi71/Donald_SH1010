@@ -1125,3 +1125,25 @@ TEST_CASE("the delay reaches a long time it is set to, to the sample", "[voice][
     REQUIRE(sum > 0.5);
     CHECK(std::abs(weighted / sum - 1.9 * fs) < 0.5); // a float stopped 15 samples short
 }
+
+TEST_CASE("the unison's width puts as much on one side as on the other, for any number of voices", "[voice][modern]") {
+    for (int voices = 2; voices <= 8; ++voices) {
+        auto synth = plainSynth();
+        synth.panel.assign = Assign::Unison;
+        synth.panel.unisonVoices = voices;
+        synth.panel.unisonWidth = 1.0f;
+        synth.panel.unisonDetune = 0.5f;
+        std::vector<float> mid(48000), side(48000);
+        synth.render(mid.data(), 480, side.data());
+        synth.noteOn(57);
+        synth.render(mid.data(), 48000, side.data());
+        std::vector<float> left(mid.size()), right(mid.size());
+        for (size_t i = 0; i < mid.size(); ++i) {
+            left[i] = mid[i] + side[i];
+            right[i] = mid[i] - side[i];
+        }
+        INFO(voices << " voices");
+        CHECK(rms(side) > 0.3f * rms(mid));
+        CHECK(rms(left) == Catch::Approx(rms(right)).epsilon(0.03)); // with two voices one side was silent
+    }
+}

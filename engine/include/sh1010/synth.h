@@ -517,7 +517,10 @@ class Synth {
                 const float place = count == 4 ? cal::kUnisonCents[i & 3] / cal::kUnisonCents[3]
                                                : 2.0f * static_cast<float>(i) / static_cast<float>(count - 1) - 1.0f;
                 detune = place * panel.unisonDetune * 2.0f * cal::kUnisonCents[3] * 0.01f;
-                if (on) voice.pan = (i & 1) != 0 ? -place : place; // neighbours in pitch on opposite sides
+                // Neighbours in pitch on opposite sides, and as much on one side as on the other: with an even
+                // number of voices the two at the same distance from the key would else share a side.
+                const float out = count % 2 == 0 ? -std::abs(place) : place;
+                if (on) voice.pan = (i & 1) != 0 ? -out : out;
             } else if (assign_ == Assign::Chord && i > 0 && i < 4) {
                 on = panel.chordOn[i - 1];
                 detune = static_cast<float>(panel.chordShift[i - 1]);
