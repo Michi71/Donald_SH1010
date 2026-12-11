@@ -1,8 +1,31 @@
-# Donald SH1010 0.3.1
+# Donald SH1010 0.4.0
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## New in 0.4.0
+- The window can be resized: drag its lower right corner, or right click
+  the bare panel for 50 to 200 %. The panel is scaled as a whole, and the
+  size is kept for every window to come.
+- REC: while the sequence plays, the keys are written into its steps. A key
+  takes the place of the step that plays, or of the next when it comes late
+  in it; a key that is held is tied into the steps that follow, and keys
+  that are down together are a chord in poly mode. An empty sequencer gets
+  16 rests to record into. REC can be MIDI learned.
+- The sequence as a MIDI file: drag the step editor's MIDI button into a
+  track of the host, or click it to save the file. It holds one pass as it
+  sounds, with gate lengths, shuffle, repeats, the key transposition and,
+  in poly mode, the chords.
+- A MIDI file onto the steps: drop it on the step editor or pick it with
+  LOAD FILE. Its first track with notes is laid on the grid of the clock's
+  STEP, up to 100 steps, with chords, rests, ties, slides, repeats and gate
+  lengths.
+- MIDI OUT (SEQUENCER layer): the notes the sequencer and the arpeggio play
+  go to the host on channel 1. The plug-in has a MIDI output for this from
+  here on; an Audio Unit host may not take MIDI from an instrument.
+- Two new parameters, Sequencer Record and MIDI Out. The sound, the patches
+  and the sessions are those of 0.3.1.
 
 ## New in 0.3.1
 - Four factory patches for the sequencer in poly mode, each with a factory

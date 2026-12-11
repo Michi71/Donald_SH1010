@@ -13,7 +13,7 @@ Donald SH1010 is an independent project. It is not affiliated with or
 endorsed by Roland Corporation; "SH-101" is mentioned only to describe the
 inspiration. "Donald SH1010" is a working title.
 
-**Version 0.3.1** – the core is the monosynth: one VCO with a sub oscillator
+**Version 0.4.0** – the core is the monosynth: one VCO with a sub oscillator
 and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
 as the clock, an arpeggio and a 100-step sequencer. With everything else
 switched off, that is what sounds. Around it: unison, up to eight voices and
@@ -24,20 +24,23 @@ third envelope and a modulation matrix of four rows; a step editor with
 slide, gate length, velocity, ratchet and chance per step; drive, doubling,
 phaser or flanger, chorus and ensemble, delay and reverb; Scala tunings; 64
 patch and pattern slots with 60 factory patches; sequencer and arpeggio in
-poly mode with chords to a step; MIDI learn (right click a
+poly mode with chords to a step; recording into the sequence that plays,
+the sequence as a MIDI file by drag and drop and a MIDI file onto the
+steps, a MIDI output for sequencer and arpeggio; a window that can be
+resized; MIDI learn (right click a
 control) and an about box (click the name). The sections below say what
 each part does.
 
 ## Download
 
-[**Donald SH1010 0.3.1**](https://github.com/Michi71/Donald_SH1010/releases/tag/v0.3.1)
+[**Donald SH1010 0.4.0**](https://github.com/Michi71/Donald_SH1010/releases/tag/v0.4.0)
 – [latest release](https://github.com/Michi71/Donald_SH1010/releases/latest)
 
 | Platform | File | Formats |
 |---|---|---|
-| macOS (Apple silicon + Intel) | [DonaldSH1010-0.3.1-macOS.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.3.1/DonaldSH1010-0.3.1-macOS.zip) | VST3, AU, CLAP, Standalone |
-| Windows | [DonaldSH1010-0.3.1-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.3.1/DonaldSH1010-0.3.1-Windows.zip) | VST3, CLAP |
-| Linux | [DonaldSH1010-0.3.1-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.3.1/DonaldSH1010-0.3.1-Linux.zip) | VST3, CLAP, Standalone |
+| macOS (Apple silicon + Intel) | [DonaldSH1010-0.4.0-macOS.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.4.0/DonaldSH1010-0.4.0-macOS.zip) | VST3, AU, CLAP, Standalone |
+| Windows | [DonaldSH1010-0.4.0-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.4.0/DonaldSH1010-0.4.0-Windows.zip) | VST3, CLAP |
+| Linux | [DonaldSH1010-0.4.0-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.4.0/DonaldSH1010-0.4.0-Linux.zip) | VST3, CLAP, Standalone |
 
 Copy the plugin into your plug-in folder (macOS: `~/Library/Audio/Plug-Ins/VST3`,
 `Components` for AU, `CLAP`; Windows: `C:\Program Files\Common Files\VST3` and `CLAP`;
@@ -51,7 +54,7 @@ Check a download against `SHA256SUMS.txt` from the release, or verify where it
 was built:
 
 ```bash
-gh attestation verify DonaldSH1010-0.3.1-macOS.zip -R Michi71/Donald_SH1010
+gh attestation verify DonaldSH1010-0.4.0-macOS.zip -R Michi71/Donald_SH1010
 ```
 
 ## Building
