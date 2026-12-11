@@ -44,10 +44,10 @@ void drawSections(juce::Graphics& g, const Sections& sections) {
 
 } // namespace
 
-void DonaldSH1010Editor::Layer::paint(juce::Graphics& g) { drawSections(g, sections); }
+void DonaldSH1010Panel::Layer::paint(juce::Graphics& g) { drawSections(g, sections); }
 
-DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
-    : AudioProcessorEditor(&p), processor_(p), keyboard_(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard),
+DonaldSH1010Panel::DonaldSH1010Panel(DonaldSH1010Processor& p)
+    : processor_(p), keyboard_(p.keyboardState, juce::MidiKeyboardComponent::horizontalKeyboard),
       bendWheel_(p.wheelBend, true, "BEND"), modWheel_(p.wheelMod, false, "MOD"), stepEditor_(p) {
     setLookAndFeel(&look_);
     auto& state = processor_.apvts;
@@ -170,7 +170,7 @@ DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
     startTimerHz(30);
 }
 
-DonaldSH1010Editor::~DonaldSH1010Editor() {
+DonaldSH1010Panel::~DonaldSH1010Panel() {
     stopTimer();
     removeMouseListener(this);
     processor_.midiLearn().learn({}); // nobody is left to show that a parameter waits
@@ -178,7 +178,7 @@ DonaldSH1010Editor::~DonaldSH1010Editor() {
     setLookAndFeel(nullptr);
 }
 
-void DonaldSH1010Editor::beginRow(juce::Component& parent, std::vector<Section>& sections, int y, int bodyHeight) {
+void DonaldSH1010Panel::beginRow(juce::Component& parent, std::vector<Section>& sections, int y, int bodyHeight) {
     rowParent_ = &parent;
     rowSections_ = &sections;
     rowY_ = y;
@@ -186,22 +186,22 @@ void DonaldSH1010Editor::beginRow(juce::Component& parent, std::vector<Section>&
     cursorX_ = &parent == this ? kMargin : 0;
 }
 
-void DonaldSH1010Editor::beginSection(const juce::String& title) {
+void DonaldSH1010Panel::beginSection(const juce::String& title) {
     sectionTitle_ = title;
     sectionX_ = cursorX_;
     cursorX_ += kPad;
 }
 
-void DonaldSH1010Editor::endSection(int extraWidth) {
+void DonaldSH1010Panel::endSection(int extraWidth) {
     cursorX_ += kPad + juce::jmax(0, extraWidth);
     rowSections_->push_back({sectionTitle_, {sectionX_, rowY_, cursorX_ - sectionX_, kHeader + rowBody_}});
     cursorX_ += kSectionGap;
 }
 
-int DonaldSH1010Editor::rest() const { return (rowParent_ == this ? kWidth - kMargin : kWidth - 2 * kMargin) - cursorX_ - kPad; }
+int DonaldSH1010Panel::rest() const { return (rowParent_ == this ? kWidth - kMargin : kWidth - 2 * kMargin) - cursorX_ - kPad; }
 
 template <typename Control>
-Control* DonaldSH1010Editor::place(std::unique_ptr<Control> control, int width) {
+Control* DonaldSH1010Panel::place(std::unique_ptr<Control> control, int width) {
     Control* raw = control.get();
     raw->setBounds(cursorX_, rowY_ + kHeader + 4, width, rowBody_ - 8);
     rowParent_->addAndMakeVisible(*raw);
@@ -210,7 +210,7 @@ Control* DonaldSH1010Editor::place(std::unique_ptr<Control> control, int width) 
     return raw;
 }
 
-void DonaldSH1010Editor::buildTitle() {
+void DonaldSH1010Panel::buildTitle() {
     int x = kMargin + 250;
     const int y = 11, height = 24;
     const auto label = [&](const juce::String& text, int width) {
@@ -256,7 +256,7 @@ void DonaldSH1010Editor::buildTitle() {
     addAndMakeVisible(loadTuning_);
 }
 
-void DonaldSH1010Editor::buildLayers() {
+void DonaldSH1010Panel::buildLayers() {
     auto& state = processor_.apvts;
     const auto fader = [&state](const char* paramId, const char* caption) { return std::make_unique<PanelSlider>(state, paramId, caption); };
     const auto knob = [&state](const char* paramId, const char* caption, bool showValue = false) {
@@ -473,14 +473,14 @@ void DonaldSH1010Editor::buildLayers() {
     endSection(rest());
 }
 
-void DonaldSH1010Editor::fillPatchList() {
+void DonaldSH1010Panel::fillPatchList() {
     memoryRevision_ = processor_.memoryRevision();
     patchSlot_.clear(juce::dontSendNotification);
     for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) patchSlot_.addItem(processor_.slotLabel(i), i + 1);
     patchSlot_.setSelectedId(processor_.currentPatch() + 1, juce::dontSendNotification);
 }
 
-void DonaldSH1010Editor::showLayer(int index) {
+void DonaldSH1010Panel::showLayer(int index) {
     index = juce::jlimit(0, kLayers - 1, index);
     processor_.editorLayer.store(index);
     for (int i = 0; i < kLayers; ++i) {
@@ -501,7 +501,7 @@ void DonaldSH1010Editor::showLayer(int index) {
     repaint(old.getUnion(wheelArea_).getUnion(cheekArea_));
 }
 
-void DonaldSH1010Editor::chooseTuning() {
+void DonaldSH1010Panel::chooseTuning() {
     juce::PopupMenu menu;
     menu.addItem(1, "Load a scale (.scl) ...");
     menu.addItem(2, "Equal temperament", true, processor_.tuningName().isEmpty());
@@ -520,7 +520,7 @@ void DonaldSH1010Editor::chooseTuning() {
     });
 }
 
-void DonaldSH1010Editor::showPatchMenu() {
+void DonaldSH1010Panel::showPatchMenu() {
     const int slot = patchSlot_.getSelectedId() - 1;
     juce::PopupMenu menu;
     menu.addItem(1, "Rename " + DonaldSH1010Processor::slotName(slot) + " ...");
@@ -529,7 +529,7 @@ void DonaldSH1010Editor::showPatchMenu() {
     menu.addSeparator();
     menu.addItem(4, "Save the panel as a patch file ...");
     menu.addItem(5, "Load a patch file into " + DonaldSH1010Processor::slotName(slot) + " ...");
-    const juce::Component::SafePointer<DonaldSH1010Editor> safe(this);
+    const juce::Component::SafePointer<DonaldSH1010Panel> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(patchMenu_), [this, safe, slot](int choice) {
         if (safe == nullptr) return;
         if (choice == 1) {
@@ -575,7 +575,7 @@ void DonaldSH1010Editor::showPatchMenu() {
     });
 }
 
-void DonaldSH1010Editor::loadPatch() {
+void DonaldSH1010Panel::loadPatch() {
     patchChooser_ = std::make_unique<juce::FileChooser>("Load an SH-01A patch or pattern", juce::File(), "*.PRM;*.prm");
     patchChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                [this](const juce::FileChooser& chooser) {
@@ -598,7 +598,7 @@ void DonaldSH1010Editor::loadPatch() {
                                });
 }
 
-void DonaldSH1010Editor::paint(juce::Graphics& g) {
+void DonaldSH1010Panel::paint(juce::Graphics& g) {
     g.fillAll(colour::panel);
     skin::fillTiled(g, "panel", getLocalBounds().toFloat());
 
@@ -700,13 +700,13 @@ class AboutPanel final : public juce::Component {
 };
 } // namespace
 
-void DonaldSH1010Editor::showAbout() {
+void DonaldSH1010Panel::showAbout() {
     // Inside the editor: its look, and closed with it.
     if (aboutBox_ != nullptr) return;
     aboutBox_ = &juce::CallOutBox::launchAsynchronously(std::make_unique<AboutPanel>(), getLocalArea(&about_, about_.getLocalBounds()), this);
 }
 
-void DonaldSH1010Editor::mouseDown(const juce::MouseEvent& event) {
+void DonaldSH1010Panel::mouseDown(const juce::MouseEvent& event) {
     if (!event.mods.isPopupMenu()) return;
     // The control under the mouse, or the one it is a part of, carries its parameter's id.
     for (auto* component = event.eventComponent; component != nullptr && component != this; component = component->getParentComponent())
@@ -714,9 +714,11 @@ void DonaldSH1010Editor::mouseDown(const juce::MouseEvent& event) {
             showMidiMenu(id, *component);
             return;
         }
+    // On the bare panel: the size of the window.
+    if (onSizeMenu && (event.eventComponent == this || dynamic_cast<Layer*>(event.eventComponent) != nullptr)) onSizeMenu();
 }
 
-void DonaldSH1010Editor::showMidiMenu(const juce::String& paramId, juce::Component& target) {
+void DonaldSH1010Panel::showMidiMenu(const juce::String& paramId, juce::Component& target) {
     const auto* parameter = processor_.apvts.getParameter(paramId);
     if (parameter == nullptr) return;
     auto& learn = processor_.midiLearn();
@@ -730,7 +732,7 @@ void DonaldSH1010Editor::showMidiMenu(const juce::String& paramId, juce::Compone
     menu.addSeparator();
     menu.addItem(3, "Remove all controllers", learn.any());
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),
-                       [safe = juce::Component::SafePointer<DonaldSH1010Editor>(this), paramId, armed](int result) {
+                       [safe = juce::Component::SafePointer<DonaldSH1010Panel>(this), paramId, armed](int result) {
                            if (safe == nullptr) return;
                            auto& midiLearn = safe->processor_.midiLearn();
                            if (result == 1)
@@ -742,7 +744,7 @@ void DonaldSH1010Editor::showMidiMenu(const juce::String& paramId, juce::Compone
                        });
 }
 
-void DonaldSH1010Editor::timerCallback() {
+void DonaldSH1010Panel::timerCallback() {
     {
         juce::String learning;
         if (const auto id = processor_.midiLearn().learning(); id.isNotEmpty())
@@ -783,4 +785,59 @@ void DonaldSH1010Editor::timerCallback() {
         repaint(keyShiftArea_);
         if (keyTransposeButton_ != nullptr) keyTransposeButton_->repaint();
     }
+}
+
+// ---- the editor: the panel at the size of the window
+
+namespace {
+
+constexpr float kMinScale = 0.5f, kMaxScale = 2.0f;
+constexpr const char* kScaleKey = "windowScale";
+
+// One file for every instance: the size is the user's, not the project's.
+juce::PropertiesFile::Options settingsOptions() {
+    juce::PropertiesFile::Options options;
+    options.applicationName = "Window";
+    options.filenameSuffix = ".settings";
+    options.folderName = "Donald SH1010";
+    options.osxLibrarySubFolder = "Application Support";
+    options.millisecondsBeforeSaving = 1000;
+    return options;
+}
+
+} // namespace
+
+DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p) : AudioProcessorEditor(&p), panel_(p), settings_(settingsOptions()) {
+    panel_.onSizeMenu = [this] { showSizeMenu(); };
+    addAndMakeVisible(panel_);
+    setResizable(true, true);
+    setResizeLimits(juce::roundToInt(kWidth * kMinScale), juce::roundToInt(kHeight * kMinScale), juce::roundToInt(kWidth * kMaxScale),
+                    juce::roundToInt(kHeight * kMaxScale));
+    getConstrainer()->setFixedAspectRatio(static_cast<double>(kWidth) / kHeight);
+    setScale(static_cast<float>(settings_.getDoubleValue(kScaleKey, 1.0)));
+}
+
+float DonaldSH1010Editor::scale() const noexcept { return static_cast<float>(getWidth()) / kWidth; }
+
+void DonaldSH1010Editor::setScale(float scale) {
+    scale = juce::jlimit(kMinScale, kMaxScale, scale);
+    setSize(juce::roundToInt(kWidth * scale), juce::roundToInt(kHeight * scale));
+}
+
+void DonaldSH1010Editor::resized() {
+    // The panel keeps its own size and is drawn larger or smaller as a whole.
+    panel_.setTransform(juce::AffineTransform::scale(scale()));
+    panel_.setBounds(0, 0, kWidth, kHeight);
+    if (getPeer() != nullptr) settings_.setValue(kScaleKey, static_cast<double>(scale())); // a window of the user's, not one of the tests
+}
+
+void DonaldSH1010Editor::showSizeMenu() {
+    juce::PopupMenu menu;
+    menu.setLookAndFeel(&panel_.getLookAndFeel());
+    menu.addSectionHeader("Window size");
+    const int percent = juce::roundToInt(scale() * 100.0f);
+    for (const int size : {50, 75, 100, 125, 150, 200}) menu.addItem(size, juce::String(size) + " %", true, size == percent);
+    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition(), [safe = juce::Component::SafePointer<DonaldSH1010Editor>(this)](int result) {
+        if (safe != nullptr && result > 0) safe->setScale(static_cast<float>(result) / 100.0f);
+    });
 }

@@ -152,7 +152,36 @@ TEST_CASE("the editor opens with every control in place", "[plugin]") {
     REQUIRE(editor != nullptr);
     CHECK(editor->getWidth() > 800);
     CHECK(editor->getHeight() > 400);
-    for (auto* child : editor->getChildren()) CHECK(editor->getLocalBounds().contains(child->getBounds()));
+    auto& panel = dynamic_cast<DonaldSH1010Editor&>(*editor).panel();
+    for (auto* child : panel.getChildren()) CHECK(panel.getLocalBounds().contains(child->getBounds()));
+}
+
+TEST_CASE("the window scales the panel as a whole, within its limits and in its proportions", "[plugin][resize]") {
+    DonaldSH1010Processor p;
+    std::unique_ptr<juce::AudioProcessorEditor> made(p.createEditor());
+    auto& editor = dynamic_cast<DonaldSH1010Editor&>(*made);
+    auto& panel = editor.panel();
+    const auto full = panel.getLocalBounds();
+
+    for (const float scale : {1.0f, 0.5f, 0.75f, 1.5f, 2.0f}) {
+        editor.setScale(scale);
+        CHECK(editor.scale() == Catch::Approx(scale).margin(0.002));
+        CHECK(panel.getLocalBounds() == full); // the layout is not touched
+        const auto drawn = panel.getBoundsInParent();
+        CHECK(std::abs(drawn.getWidth() - editor.getWidth()) <= 1);
+        CHECK(std::abs(drawn.getHeight() - editor.getHeight()) <= 1);
+        CHECK(static_cast<double>(editor.getWidth()) / editor.getHeight() == Catch::Approx(static_cast<double>(full.getWidth()) / full.getHeight()).epsilon(0.005));
+    }
+    editor.setScale(0.1f);
+    CHECK(editor.scale() == Catch::Approx(0.5).margin(0.002));
+    editor.setScale(9.0f);
+    CHECK(editor.scale() == Catch::Approx(2.0).margin(0.002));
+
+    // A host that drags the window: the panel follows the width.
+    editor.setSize(full.getWidth() * 5 / 4, full.getHeight() * 5 / 4);
+    CHECK(editor.scale() == Catch::Approx(1.25).margin(0.002));
+    REQUIRE(editor.getConstrainer() != nullptr);
+    CHECK(editor.getConstrainer()->getFixedAspectRatio() == Catch::Approx(static_cast<double>(full.getWidth()) / full.getHeight()));
 }
 
 // SH1010_SNAPSHOT=/path/ui.png ./Builds/Tests "[.snapshot]" writes a picture
@@ -177,6 +206,8 @@ TEST_CASE("editor snapshot", "[.snapshot]") {
     p.editorLayer.store(juce::SystemStats::getEnvironmentVariable("SH1010_LAYER", "0").getIntValue()); // which layer to show
     std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
     REQUIRE(editor != nullptr);
+    if (auto* window = dynamic_cast<DonaldSH1010Editor*>(editor.get())) // SH1010_SCALE=0.5..2 is the size of the window
+        window->setScale(juce::SystemStats::getEnvironmentVariable("SH1010_SCALE", "1").getFloatValue());
     if (juce::SystemStats::getEnvironmentVariable("SH1010_ABOUT", "").isNotEmpty()) // with the about box open
         if (auto* panel = dynamic_cast<DonaldSH1010Editor*>(editor.get())) panel->showAbout();
     if (const auto learn = juce::SystemStats::getEnvironmentVariable("SH1010_LEARN", ""); learn.isNotEmpty()) { // with a parameter waiting
@@ -1140,7 +1171,7 @@ TEST_CASE("every control of the panel names a parameter for the MIDI learn menu,
         if (const auto id = component.getComponentID(); id.isNotEmpty() && p.apvts.getParameter(id) != nullptr) ++named;
         for (auto* child : component.getChildren()) walk(*child);
     };
-    walk(*panel);
+    walk(panel->panel());
     CHECK(named > 100);
 
     CHECK_FALSE(panel->aboutShowing());

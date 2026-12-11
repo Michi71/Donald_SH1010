@@ -4,6 +4,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -14,10 +15,11 @@
 // The front panel: the sections of the SH-101 from left to right, the
 // controllers and function buttons underneath, and below them one of several
 // layers: the keyboard, the step sequencer, or what goes beyond the SH-101.
-class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce::Timer {
+// It has one size; the editor below draws it as large as the window.
+class DonaldSH1010Panel final : public juce::Component, private juce::Timer {
   public:
-    explicit DonaldSH1010Editor(DonaldSH1010Processor&);
-    ~DonaldSH1010Editor() override;
+    explicit DonaldSH1010Panel(DonaldSH1010Processor&);
+    ~DonaldSH1010Panel() override;
 
     void paint(juce::Graphics&) override;
     void resized() override {}
@@ -31,6 +33,8 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
 
     static constexpr int kLayers = 9;
     void showLayer(int index);
+
+    std::function<void()> onSizeMenu; // a right click on the bare panel
 
   private:
     struct Section {
@@ -93,6 +97,32 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor, private juce
     juce::Rectangle<int> clockLampArea_, gateLampArea_, stepsArea_, keyShiftArea_;
     bool clockLamp_ = false, gateLamp_ = false;
     int steps_ = 0, keyShift_ = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DonaldSH1010Panel)
+};
+
+// The window: the panel, scaled as a whole. The corner drags it larger or
+// smaller, a right click on the bare panel offers fixed sizes, and the size
+// is kept for every instance to come.
+class DonaldSH1010Editor final : public juce::AudioProcessorEditor {
+  public:
+    explicit DonaldSH1010Editor(DonaldSH1010Processor&);
+
+    void resized() override;
+
+    float scale() const noexcept;
+    void setScale(float scale); // within the limits of the window
+    void showSizeMenu();
+
+    DonaldSH1010Panel& panel() noexcept { return panel_; }
+    void showAbout() { panel_.showAbout(); }
+    bool aboutShowing() const noexcept { return panel_.aboutShowing(); }
+    static constexpr int kLayers = DonaldSH1010Panel::kLayers;
+    void showLayer(int index) { panel_.showLayer(index); }
+
+  private:
+    DonaldSH1010Panel panel_;
+    juce::PropertiesFile settings_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DonaldSH1010Editor)
 };

@@ -116,6 +116,7 @@ TEST_CASE("Render a MIDI file as sound and pictures of the editor", "[.video]") 
     std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditorAndMakeActive());
     auto* editor = dynamic_cast<DonaldSH1010Editor*>(base.get());
     REQUIRE(editor != nullptr);
+    editor->setScale(1.0f); // not the size the user keeps their windows at
 
     // Where every control sits, layer by layer; `shown` is what the layer that is up shows.
     std::map<juce::String, juce::Rectangle<int>> controls, shown;

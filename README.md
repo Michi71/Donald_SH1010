@@ -166,6 +166,9 @@ instrument described above.
   in those of their slots it never wrote to, and the patterns in the
   pattern slots that are empty. The patches that use the
   velocity (Hollow Keys, Velocity Brass) want KEY VELOCITY off FIXED.
+- **Window size:** drag the lower right corner, or right click the bare
+  panel for 50 to 200 %. The panel is scaled as a whole, and the size is
+  kept for every window to come.
 - **MIDI learn:** right click a fader, knob, slide switch, lamp button or
   one of the matrix's menus, choose *MIDI learn* and move a controller; the
   name plate says which parameter waits. One controller moves one parameter,
