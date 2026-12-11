@@ -56,6 +56,7 @@ inline constexpr const char* tune = "tune";
 inline constexpr const char* hold = "hold";
 inline constexpr const char* keyTranspose = "keyTranspose";
 inline constexpr const char* seqRecord = "seqRecord";
+inline constexpr const char* midiOut = "midiOut";
 inline constexpr const char* arpMode = "arpMode";
 inline constexpr const char* seqMode = "seqMode";
 // EXT CLK IN
@@ -203,6 +204,7 @@ class PanelReader {
     int clockSource() const noexcept { return static_cast<int>(clockSource_->load() + 0.5f); } // 0 LFO, 1 host, 2 own tempo
     double tempo() const noexcept { return static_cast<double>(tempo_->load()); }
     bool mpe() const noexcept { return more_[17]->load() > 0.5f; }
+    bool midiOut() const noexcept { return midiOut_->load() > 0.5f; } // the sequencer's and the arpeggio's notes go to the host
     int chorus() const noexcept { return static_cast<int>(more_[12]->load() + 0.5f); }
     float delayTime() const noexcept { return more_[13]->load(); }
     int delaySync() const noexcept { return static_cast<int>(more_[14]->load() + 0.5f); }
@@ -253,6 +255,7 @@ class PanelReader {
     std::atomic<float>* hold_;
     std::atomic<float>* keyTranspose_;
     std::atomic<float>* seqRecord_;
+    std::atomic<float>* midiOut_;
     std::atomic<float>* arpMode_;
     std::atomic<float>* seqMode_;
     std::atomic<float>* clockSource_;

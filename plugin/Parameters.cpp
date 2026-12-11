@@ -191,6 +191,7 @@ Layout createLayout() {
     layout.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{id::waveOctave, 1}, "Wave Oscillator Octave", -2, 2, 0));
     choice(layout, id::filterType, "Filter Type", {"Low Pass", "Band Pass", "High Pass", "Notch"}, 0);
     button(layout, id::seqRecord, "Sequencer Record");
+    button(layout, id::midiOut, "MIDI Out");
     return layout;
 }
 
@@ -222,7 +223,7 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       bendVco_(state.getRawParameterValue(id::bendVco)), bendVcf_(state.getRawParameterValue(id::bendVcf)),
       lfoMod_(state.getRawParameterValue(id::lfoMod)), tune_(state.getRawParameterValue(id::tune)),
       hold_(state.getRawParameterValue(id::hold)), keyTranspose_(state.getRawParameterValue(id::keyTranspose)),
-      seqRecord_(state.getRawParameterValue(id::seqRecord)),
+      seqRecord_(state.getRawParameterValue(id::seqRecord)), midiOut_(state.getRawParameterValue(id::midiOut)),
       arpMode_(state.getRawParameterValue(id::arpMode)), seqMode_(state.getRawParameterValue(id::seqMode)),
       clockSource_(state.getRawParameterValue(id::clockSource)), clockDivision_(state.getRawParameterValue(id::clockDivision)),
       lfoAdvanced_(state.getRawParameterValue(id::lfoAdvanced)), noiseVariation_(state.getRawParameterValue(id::noiseVariation)),

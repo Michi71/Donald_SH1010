@@ -207,6 +207,22 @@ bool DonaldSH1010Processor::loadPatchFileText(const juce::String& text, int inde
     return true;
 }
 
+void DonaldSH1010Processor::collectMidiOut(int offset, bool enabled) {
+    if (!enabled) return;
+    for (int i = 0; i < synth_.lineEventCount(); ++i) {
+        const auto& event = synth_.lineEvent(i);
+        // A note that is begun again without having ended (a key held on by two chords) ends first: one note, one end.
+        if (event.on) {
+            if (midiOutNotes_[event.note]) midiOut_.addEvent(juce::MidiMessage::noteOff(1, event.note), offset + event.sample);
+            midiOut_.addEvent(juce::MidiMessage::noteOn(1, event.note, static_cast<juce::uint8>(event.velocity)), offset + event.sample);
+            midiOutNotes_.set(event.note);
+        } else if (midiOutNotes_[event.note]) {
+            midiOut_.addEvent(juce::MidiMessage::noteOff(1, event.note), offset + event.sample);
+            midiOutNotes_.reset(event.note);
+        }
+    }
+}
+
 void DonaldSH1010Processor::setSequence(const Sequence& sequence) {
     const juce::SpinLock::ScopedLockType lock(sequenceLock_);
     pendingSequence_ = sequence;
@@ -309,6 +325,8 @@ void DonaldSH1010Processor::applyMidiControls() {
 }
 
 void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+    midiOut_.ensureSize(4096); // nothing is allocated while it plays
+    midiOutNotes_.reset();
     reader_.read(synth_.panel);
     synth_.prepare(sampleRate);
     doubling_.prepare(sampleRate);
@@ -449,6 +467,8 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     // The block in parts no longer than the scratch buffer: a host may send more than it announced, and nothing
     // is allocated here. A block without samples or without channels still takes its MIDI.
     const int capacity = scratch_.getNumSamples();
+    const bool midiOut = reader_.midiOut();
+    midiOut_.clear();
     auto event = midi.begin();
     int start = 0;
     do {
@@ -464,11 +484,15 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
             const int at = juce::jlimit(0, count, meta.samplePosition - start);
             if (at > position) {
                 synth_.render(out + position, at - position, side + position);
+                collectMidiOut(start + position, midiOut);
                 position = at;
             }
             handleMidi(meta.getMessage());
         }
-        if (count > position) synth_.render(out + position, count - position, side + position);
+        if (count > position) {
+            synth_.render(out + position, count - position, side + position);
+            collectMidiOut(start + position, midiOut);
+        }
 
         // Two channels: DOUBLING makes them of the one voice, the unison's width
         // lies between them, then phaser or flanger, chorus, delay and reverb. A single output gets their sum.
@@ -487,6 +511,15 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         start += count;
     } while (start < numSamples);
     for (int channel = 2; channel < numChannels; ++channel) buffer.clear(channel, 0, numSamples);
+
+    // The host gets what the sequencer and the arpeggio played, and nothing of what came in. With MIDI OUT off
+    // the notes that still sound there end.
+    if (!midiOut && midiOutNotes_.any()) {
+        for (int note = 0; note < 128; ++note)
+            if (midiOutNotes_[static_cast<size_t>(note)]) midiOut_.addEvent(juce::MidiMessage::noteOff(1, note), 0);
+        midiOutNotes_.reset();
+    }
+    midi.swapWith(midiOut_);
 
     // While loading, the button is REST: it has stored its rest by now and comes up again.
     if (synth_.cpu().keyTransposeButton() && synth_.cpu().seq() == sh1010::Cpu::Seq::Load) releaseKeyTranspose_.store(true, std::memory_order_relaxed);

@@ -6,6 +6,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include <array>
+#include <bitset>
 #include <atomic>
 
 #include <sh1010/doubling.h>
@@ -35,7 +36,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
 
     const juce::String getName() const override { return "Donald SH1010"; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; } // with MIDI OUT: the notes of the sequencer and the arpeggio
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 10.0; }
 
@@ -146,6 +147,10 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     sh1010::ModEffect modEffect_;
     sh1010::Reverb reverb_;
     static constexpr int kScratchSamples = 1024;
+    // What goes out to the host: the notes of the sequencer and the arpeggio, on channel 1.
+    juce::MidiBuffer midiOut_;
+    std::bitset<128> midiOutNotes_; // the notes that were begun there and not yet ended
+    void collectMidiOut(int offset, bool enabled);
     juce::AudioBuffer<float> scratch_{3, kScratchSamples}; // the unison's side signal, and the channels the host does not give
 
     juce::String tuningText_, tuningName_; // message thread, guarded by memoryLock_

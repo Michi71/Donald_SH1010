@@ -69,7 +69,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 126);
+    CHECK(ids.size() == 127);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -1812,5 +1812,164 @@ TEST_CASE("REC writes the keys into the steps of the sequence that plays", "[plu
         q.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
         CHECK(q.apvts.getRawParameterValue(sh1010plug::id::seqRecord)->load() < 0.5f);
         CHECK(stepsText(q.sequence()) == stepsText(recorded)); // what was recorded is kept
+    }
+}
+
+// ---- the notes of the sequencer and the arpeggio for the host
+
+namespace {
+
+struct SentNote {
+    int key, sample;
+    bool on;
+};
+
+// Runs blocks of 256 samples and gathers what goes out; `in` goes in with the first block.
+std::vector<SentNote> runForMidi(DonaldSH1010Processor& p, int blocks, const juce::MidiBuffer& in = {}) {
+    std::vector<SentNote> sent;
+    juce::AudioBuffer<float> buffer(2, 256);
+    for (int block = 0; block < blocks; ++block) {
+        juce::MidiBuffer midi;
+        if (block == 0) midi.addEvents(in, 0, 256, 0);
+        p.processBlock(buffer, midi);
+        for (const auto meta : midi) {
+            const auto message = meta.getMessage();
+            CHECK(meta.samplePosition >= 0);
+            CHECK(meta.samplePosition < 256);
+            CHECK(message.isNoteOnOrOff()); // nothing else goes out
+            CHECK(message.getChannel() == 1);
+            sent.push_back({message.getNoteNumber(), block * 256 + meta.samplePosition, message.isNoteOn()});
+        }
+    }
+    return sent;
+}
+
+std::vector<int> keysBegun(const std::vector<SentNote>& sent) {
+    std::vector<int> keys;
+    for (const auto& note : sent)
+        if (note.on) keys.push_back(note.key);
+    return keys;
+}
+
+// A quick clock of the instrument's own: a step is 1500 samples.
+void quickClock(DonaldSH1010Processor& p) {
+    setChoice(p, sh1010plug::id::clockSource, 2);
+    setChoice(p, sh1010plug::id::clockDivision, 5); // 1/32
+    auto* tempo = p.apvts.getParameter(sh1010plug::id::tempo);
+    tempo->setValueNotifyingHost(tempo->convertTo0to1(240.0f));
+}
+
+} // namespace
+
+TEST_CASE("MIDI OUT sends the notes of the sequence that plays", "[plugin][sequencer][midiout]") {
+    DonaldSH1010Processor p;
+    CHECK(p.producesMidi());
+    p.prepareToPlay(48000.0, 256);
+    auto sequence = sequenceOf({60, 64, 60, 67});
+    sequence.steps[1].slide = true;
+    sequence.steps[2].rest = true;
+    sequence.steps[3].velocity = 70;
+    sequence.keyShift = 2;
+    p.setSequence(sequence);
+    quickClock(p);
+    setChoice(p, sh1010plug::id::seqMode, 2);
+
+    SECTION("not without it, and what comes in does not go out") {
+        juce::MidiBuffer in;
+        in.addEvent(juce::MidiMessage::noteOn(1, 72, 0.8f), 3);
+        in.addEvent(juce::MidiMessage::controllerEvent(1, 74, 50), 5);
+        CHECK(runForMidi(p, 30, in).empty());
+        p.apvts.getParameter(sh1010plug::id::midiOut)->setValueNotifyingHost(1.0f);
+        for (const auto& note : runForMidi(p, 30, in)) CHECK(note.key != 72);
+    }
+    SECTION("the steps as they sound, each note with its end") {
+        p.apvts.getParameter(sh1010plug::id::midiOut)->setValueNotifyingHost(1.0f);
+        const auto sent = runForMidi(p, 60); // 15360 samples: ten steps
+        const auto begun = keysBegun(sent);
+        REQUIRE(begun.size() >= 6);
+        // With the key transposition; where it began in the sequence depends on the clock, so: a turn of it.
+        const std::vector<int> pass{62, 66, 69};
+        size_t offset = 0;
+        while (offset < 3 && begun[0] != pass[offset]) ++offset;
+        REQUIRE(offset < 3);
+        for (size_t i = 0; i < begun.size(); ++i) CHECK(begun[i] == pass[(offset + i) % 3]);
+
+        std::array<int, 128> sounding{};
+        int most = 0;
+        for (size_t i = 0; i < sent.size(); ++i) {
+            const auto& note = sent[i];
+            if (i > 0) CHECK(note.sample >= sent[i - 1].sample);
+            sounding[static_cast<size_t>(note.key)] += note.on ? 1 : -1;
+            CHECK(sounding[static_cast<size_t>(note.key)] >= 0); // no end without a beginning
+            CHECK(sounding[static_cast<size_t>(note.key)] <= 1); // and none begun twice
+            most = std::max(most, sounding[62] + sounding[66] + sounding[69]);
+            // The slide: 66 begins before 62 ends, at the same moment.
+            if (note.on && note.key == 66 && i + 1 < sent.size()) {
+                CHECK(sent[i + 1].key == 62);
+                CHECK_FALSE(sent[i + 1].on);
+                CHECK(sent[i + 1].sample == note.sample);
+            }
+        }
+        CHECK(most == 2); // legato, and never more
+
+        // Stopped: what sounds ends.
+        setChoice(p, sh1010plug::id::seqMode, 0);
+        for (const auto& note : runForMidi(p, 4)) sounding[static_cast<size_t>(note.key)] += note.on ? 1 : -1;
+        for (const int count : sounding) CHECK(count == 0);
+        CHECK(runForMidi(p, 10).empty());
+    }
+    SECTION("switched off while a note sounds, the note ends") {
+        auto held = sequenceOf({60, 60});
+        held.steps[0].gate = 100;
+        held.steps[1].gate = 100;
+        held.steps[1].tie = true;
+        p.setSequence(held);
+        p.apvts.getParameter(sh1010plug::id::midiOut)->setValueNotifyingHost(1.0f);
+        int sounding = 0;
+        for (const auto& note : runForMidi(p, 12)) sounding += note.on ? 1 : -1;
+        REQUIRE(sounding == 1);
+        p.apvts.getParameter(sh1010plug::id::midiOut)->setValueNotifyingHost(0.0f);
+        const auto after = runForMidi(p, 12);
+        REQUIRE(after.size() == 1);
+        CHECK_FALSE(after[0].on);
+        CHECK(after[0].key == 60);
+    }
+}
+
+TEST_CASE("MIDI OUT sends the chords of the steps in poly mode and the notes of the arpeggio", "[plugin][midiout][poly]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 256);
+    quickClock(p);
+    p.apvts.getParameter(sh1010plug::id::midiOut)->setValueNotifyingHost(1.0f);
+
+    SECTION("chords") {
+        auto sequence = sequenceOf({48, 50});
+        sequence.steps[0].chord = {55, 60, 0};
+        p.setSequence(sequence);
+        setChoice(p, sh1010plug::id::seqMode, 2);
+        auto begun = keysBegun(runForMidi(p, 30));
+        CHECK(std::count(begun.begin(), begun.end(), 55) == 0); // mono: the notes alone
+        CHECK(std::count(begun.begin(), begun.end(), 48) >= 2);
+
+        setChoice(p, sh1010plug::id::assignMode, 2);
+        runForMidi(p, 4); // the change of mode ends what sounds
+        begun = keysBegun(runForMidi(p, 48));
+        const auto chords = std::count(begun.begin(), begun.end(), 48);
+        CHECK(chords >= 3);
+        CHECK(std::count(begun.begin(), begun.end(), 55) == chords);
+        CHECK(std::count(begun.begin(), begun.end(), 60) == chords);
+    }
+    SECTION("the arpeggio, and the keys alone are not sent") {
+        juce::MidiBuffer keys;
+        for (const int key : {60, 64, 67}) keys.addEvent(juce::MidiMessage::noteOn(1, key, 0.8f), 0);
+        CHECK(runForMidi(p, 20, keys).empty()); // keys without an arpeggio
+        juce::MidiBuffer up;
+        for (const int key : {60, 64, 67}) up.addEvent(juce::MidiMessage::noteOff(1, key), 0);
+        runForMidi(p, 2, up);
+
+        setChoice(p, sh1010plug::id::arpMode, 1); // UP
+        const auto begun = keysBegun(runForMidi(p, 60, keys));
+        REQUIRE(begun.size() >= 6);
+        for (size_t i = 0; i < 6; ++i) CHECK(begun[i] == std::vector<int>{60, 64, 67}[i % 3]);
     }
 }

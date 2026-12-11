@@ -339,11 +339,13 @@ class Synth {
     // out + side, right out - side. Without it the output is the SH-101's one.
     void render(float* out, int numSamples, float* side = nullptr) {
         applyPanel();
+        lineEventCount_ = 0;
         const bool wide = side != nullptr && sideGain_ > 0.0f;
         if (wide && !wasWide_) sideDecimator_.reset();
         wasWide_ = wide;
         if (oversampling_ == 2) {
             for (int i = 0; i < numSamples; ++i) {
+                renderSample_ = i;
                 const float first = tick();
                 const float firstSide = side_;
                 out[i] = decimator_.process(first, tick());
@@ -351,12 +353,28 @@ class Synth {
             }
         } else {
             for (int i = 0; i < numSamples; ++i) {
+                renderSample_ = i;
                 out[i] = tick();
                 if (wide) side[i] = side_;
             }
         }
         if (side != nullptr && !wide) std::fill(side, side + numSamples, 0.0f);
     }
+
+    // ---- The notes of the sequencer and the arpeggio, for a MIDI output ------
+
+    // Not in the SH-101: what the sequencer and the arpeggio play, as notes that begin and end, with the key
+    // transposition and, in poly mode, the chords of the steps. A step that is tied or slid to begins its note
+    // before the one before ends (legato); on the same key the note goes on. The keys themselves are not among
+    // them. The events are those of the last call of render(), `sample` counting from its first.
+    struct LineEvent {
+        int sample = 0;
+        uint8_t note = 60, velocity = 127;
+        bool on = false;
+    };
+    static constexpr int kLineEvents = 256;
+    int lineEventCount() const { return lineEventCount_; }
+    const LineEvent& lineEvent(int index) const { return lineEvents_[static_cast<size_t>(index)]; }
 
     // ---- For the panel's lamps and for tests -------------------------------
 
@@ -665,6 +683,53 @@ class Synth {
         return (pink_[0] + pink_[1] + pink_[2] + w * 0.1848f) * 0.25f;
     }
 
+    // See LineEvent.
+    void pushLineEvent(int note, int velocity, bool on) {
+        if (lineEventCount_ >= kLineEvents) return; // more than a block could hold of notes: never in earnest
+        lineEvents_[static_cast<size_t>(lineEventCount_++)] = {renderSample_, static_cast<uint8_t>(note), static_cast<uint8_t>(std::clamp(velocity, 1, 127)), on};
+    }
+    void tapLine() {
+        const bool line = cpu_.seq() == Cpu::Seq::Play || cpu_.arp() != Cpu::Arp::Off;
+        const uint32_t count = cpu_.noteCount();
+        if (!line || !cpu_.gate()) {
+            for (size_t i = 0; i < tapCount_; ++i) pushLineEvent(tapNotes_[i], 0, false);
+            tapCount_ = 0;
+            tapNote_ = count;
+            return;
+        }
+        if (count == tapNote_ && tapCount_ > 0) return; // it sounds on
+        tapNote_ = count;
+        std::array<int, Cpu::kStepNotes> notes{};
+        size_t wanted = 0;
+        const int shift = cpu_.keyShift();
+        const auto add = [&notes, &wanted, shift](int note) {
+            note = std::clamp(note + shift, 0, 127);
+            for (size_t i = 0; i < wanted; ++i)
+                if (notes[i] == note) return;
+            notes[wanted++] = note;
+        };
+        add(cpu_.note());
+        if (assign_ == Assign::Poly && cpu_.fromSequencer() && cpu_.playPosition() >= 0)
+            for (const uint8_t more : cpu_.step(cpu_.playPosition()).chord)
+                if (more != 0) add(more);
+        const auto holds = [](const std::array<int, Cpu::kStepNotes>& in, size_t size, int note) {
+            for (size_t i = 0; i < size; ++i)
+                if (in[i] == note) return true;
+            return false;
+        };
+        const bool joined = cpu_.joined() && tapCount_ > 0;
+        const int velocity = cpu_.velocity();
+        if (!joined)
+            for (size_t i = 0; i < tapCount_; ++i) pushLineEvent(tapNotes_[i], 0, false);
+        for (size_t i = 0; i < wanted; ++i)
+            if (!joined || !holds(tapNotes_, tapCount_, notes[i])) pushLineEvent(notes[i], velocity, true);
+        if (joined) // legato: the new notes have begun, the ones that are not played on end
+            for (size_t i = 0; i < tapCount_; ++i)
+                if (!holds(notes, wanted, tapNotes_[i])) pushLineEvent(tapNotes_[i], 0, false);
+        tapNotes_ = notes;
+        tapCount_ = wanted;
+    }
+
     // Where the voices take pitch and gate from, by assign mode.
     void assignVoices() {
         if (assign_ == Assign::Poly) { // set by the keys, and by the sequencer or the arpeggio when they run
@@ -843,6 +908,7 @@ class Synth {
 
         // ---- The voices
         assignVoices();
+        tapLine();
         const float shift = pitchOffset_ + static_cast<float>(cpu_.keyShift()) + mod * vcoModSemis_ + triangle * leverVcoSemis_
                             + mod2 * panel.lfo2Vco * panel.lfo2Vco * cal::kLfo2VcoSemis;
         const float cutoffBase = cutoff_ + mod * vcfModOct_ + bendVcfOct_ + triangle * leverVcfOct_ + mod2 * panel.lfo2Vcf * cal::kLfo2VcfOctaves;
@@ -1050,6 +1116,13 @@ class Synth {
     uint32_t lastTrigger_ = 0;
     Cpu::Seq requestedSeq_ = Cpu::Seq::Off;
     uint32_t rng_ = 0x12345678u;
+
+    std::array<LineEvent, kLineEvents> lineEvents_{};
+    int lineEventCount_ = 0;
+    int renderSample_ = 0;
+    std::array<int, Cpu::kStepNotes> tapNotes_{}; // the notes that sound by the line
+    size_t tapCount_ = 0;
+    uint32_t tapNote_ = 0;
 };
 
 } // namespace sh1010

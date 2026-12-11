@@ -309,6 +309,7 @@ void DonaldSH1010Panel::buildLayers() {
     place(number(id::tempo, "TEMPO"), 100);
     place(knob(id::shuffle, "SHUFFLE"), kKnob);
     place(knob(id::gateLength, "GATE"), kKnob);
+    place(toggle(id::midiOut, "MIDI OUT"), kButton); // the notes of sequencer and arpeggio go to the host
     endSection();
     beginSection("STEPS");
     const int stepsX = cursorX_;

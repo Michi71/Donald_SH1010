@@ -194,6 +194,16 @@ instrument described above.
   sequence is built up pass by pass. An empty sequencer gets 16 rests to
   record into. The button can be MIDI learned, and a project opens with it
   off.
+- **MIDI OUT** (SEQUENCER layer): the notes the sequencer and the arpeggio
+  play go to the host on channel 1, to be recorded on a track or to play
+  another instrument: with the key transposition, the gate lengths, the
+  shuffle, the repeats, the draws of chance and, in poly mode, the chords.
+  A tie on the same key is one long note; a slide or a tie to another key
+  begins the new note before the old one ends (legato). The keys
+  themselves, and what comes in by MIDI, are not sent on. Where the notes
+  arrive is the host's matter: a VST3 or CLAP host offers the plug-in as a
+  MIDI source, an Audio Unit host may not take MIDI from an instrument at
+  all.
 - **Sequencer and arpeggio in poly mode:** every step and every note of the
   arpeggio takes a voice of its own, so it rings out with its release while
   the next ones sound. The arpeggio takes the keys with it. Over a playing
