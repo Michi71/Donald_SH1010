@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<SH1010Patch name="Funk Growl">
+  <P id="mixSaw" v="1"/>
+  <P id="mixPulse" v="0.35"/>
+  <P id="pulseWidth" v="0.3"/>
+  <P id="mixSub" v="0.3"/>
+  <P id="vcfFreq" v="0.36"/>
+  <P id="vcfRes" v="0.62"/>
+  <P id="vcfEnv" v="0.45"/>
+  <P id="vcfKybd" v="0.5"/>
+  <P id="velToVcf" v="0.3"/>
+  <P id="gateTrig" v="1"/>
+  <P id="envA" v="0"/>
+  <P id="envD" v="0.4"/>
+  <P id="envS" v="0.45"/>
+  <P id="envR" v="0.08"/>
+  <P id="portaMode" v="2"/>
+  <P id="portaTime" v="0.25"/>
+  <P id="drive" v="0.75"/>
+</SH1010Patch>
