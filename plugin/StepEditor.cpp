@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "MidiExport.h"
 #include "PanelComponents.h"
 #include "Skin.h"
 
@@ -28,8 +29,31 @@ bool same(const DonaldSH1010Processor::Sequence& a, const DonaldSH1010Processor:
 
 } // namespace
 
+void DragOutButton::mouseDrag(const juce::MouseEvent& event) {
+    if (!draggedOut_ && event.getDistanceFromDragStart() > 6) {
+        draggedOut_ = true; // the mouse is the host's from here on: no click when it comes back up
+        setState(buttonNormal);
+        if (onDragOut) onDragOut();
+    }
+    if (!draggedOut_) juce::TextButton::mouseDrag(event);
+}
+
+void DragOutButton::mouseUp(const juce::MouseEvent& event) {
+    if (!draggedOut_) {
+        juce::TextButton::mouseUp(event);
+        return;
+    }
+    draggedOut_ = false;
+    setState(buttonNormal);
+}
+
 StepEditor::StepEditor(DonaldSH1010Processor& processor) : processor_(processor) {
     for (auto* button : {&shorter_, &longer_, &previous_, &next_, &clear_}) addAndMakeVisible(*button);
+    addAndMakeVisible(midi_);
+    midi_.setTooltip("Drag into the host: the sequence as a MIDI file. A click saves the file");
+    midi_.setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    midi_.onDragOut = [this] { dragMidiOut(); };
+    midi_.onClick = [this] { saveMidi(); };
     shorter_.setTooltip("One step less");
     longer_.setTooltip("One step more: a copy of the last");
     previous_.setTooltip("The page before");
@@ -48,8 +72,39 @@ void StepEditor::resized() {
     shorter_.setBounds(8, 30, 28, 22);
     longer_.setBounds(40, 30, 28, 22);
     clear_.setBounds(74, 30, 62, 22);
+    midi_.setBounds(88, 4, 48, 22);
     previous_.setBounds(8, 86, 28, 22);
     next_.setBounds(40, 86, 28, 22);
+}
+
+juce::File StepEditor::writeTemporaryMidiFile() {
+    const auto settings = midiExportSettings(processor_);
+    const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Donald SH1010");
+    if (!folder.createDirectory()) return {};
+    const auto file = folder.getChildFile(juce::File::createLegalFileName(settings.name.trim()) + ".mid");
+    return writeSequenceMidiFile(sequence_, settings, file) ? file : juce::File();
+}
+
+void StepEditor::dragMidiOut() {
+    // The host takes a file: it is written first and stays where it is, for the host may read it later.
+    if (const auto file = writeTemporaryMidiFile(); file.existsAsFile())
+        juce::DragAndDropContainer::performExternalDragDropOfFiles({file.getFullPathName()}, false, this);
+}
+
+void StepEditor::saveMidi() {
+    if (sequence_.length <= 0) return;
+    const auto settings = midiExportSettings(processor_);
+    const auto suggested = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+                               .getChildFile(juce::File::createLegalFileName(settings.name.trim()) + ".mid");
+    midiChooser_ = std::make_unique<juce::FileChooser>("Save the sequence as a MIDI file", suggested, "*.mid");
+    midiChooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [safe = juce::Component::SafePointer<StepEditor>(this), settings](const juce::FileChooser& chooser) {
+                                  const auto file = chooser.getResult();
+                                  if (safe == nullptr || file == juce::File()) return;
+                                  if (!writeSequenceMidiFile(safe->sequence_, settings, file.withFileExtension("mid")))
+                                      juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "MIDI file",
+                                                                             "The file could not be written.");
+                              });
 }
 
 void StepEditor::refresh() {
@@ -313,7 +368,7 @@ void StepEditor::paint(juce::Graphics& g) {
     // The legend is printed on the panel; the steps show in a display window.
     g.setColour(colour::ink);
     g.setFont(panelFont(11.5f, true));
-    g.drawText("STEPS  " + juce::String(sequence_.length), 8, 6, 130, 18, juce::Justification::centredLeft);
+    g.drawText("STEPS  " + juce::String(sequence_.length), 8, 6, 78, 18, juce::Justification::centredLeft);
     const int first = page_ * perPage() + 1;
     g.drawText(juce::String(first) + " - " + juce::String(juce::jmin(kMaxSteps, first + perPage() - 1)), 74, 86, 66, 22,
                juce::Justification::centredLeft);

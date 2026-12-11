@@ -14,6 +14,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "FactoryPresets.h"
+#include "MidiExport.h"
 #include "Parameters.h"
 #include "PatchImport.h"
 #include "PanelComponents.h"
@@ -1384,4 +1385,193 @@ TEST_CASE("a state of 0.3.0 gets the patches and patterns of bank 8 in its untou
     CHECK(b.sequence().length == 1);
     CHECK(b.sequence().steps[0].note == 71);
     CHECK(b.getProgramName(9) == "2-2 Square Lead");
+}
+
+// ---- the sequence as a MIDI file
+
+namespace {
+
+struct ExportedNote {
+    int key, on, off, velocity;
+    bool operator==(const ExportedNote& other) const { return key == other.key && on == other.on && off == other.off && velocity == other.velocity; }
+};
+
+std::vector<ExportedNote> exportedNotes(const juce::MidiMessageSequence& midi) {
+    std::vector<ExportedNote> notes;
+    for (const auto* event : midi)
+        if (event->message.isNoteOn()) {
+            REQUIRE(event->noteOffObject != nullptr); // every note ends
+            notes.push_back({event->message.getNoteNumber(), juce::roundToInt(event->message.getTimeStamp()),
+                             juce::roundToInt(event->noteOffObject->message.getTimeStamp()), event->message.getVelocity()});
+        }
+    return notes;
+}
+
+DonaldSH1010Processor::Sequence sequenceOf(std::initializer_list<int> keys) {
+    DonaldSH1010Processor::Sequence sequence;
+    for (const int key : keys) sequence.steps[static_cast<size_t>(sequence.length++)].note = static_cast<uint8_t>(key);
+    return sequence;
+}
+
+} // namespace
+
+TEST_CASE("the sequence is written as MIDI notes: a step a sixteenth, the gate its length", "[plugin][midiexport]") {
+    auto sequence = sequenceOf({60, 62, 64, 65});
+    sequence.steps[1].velocity = 50;
+    sequence.steps[2].gate = 100; // up to the next step
+    sequence.steps[3].gate = 25;
+    const sh1010plug::MidiExportSettings settings;
+    CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)) ==
+          std::vector<ExportedNote>{{60, 0, 60, 127}, {62, 120, 180, 50}, {64, 240, 360, 127}, {65, 360, 390, 127}});
+
+    SECTION("the clock's STEP and the panel's GATE set the grid and the length") {
+        sh1010plug::MidiExportSettings eighths;
+        eighths.stepsPerBeat = 2.0;
+        eighths.gateLength = 0.75;
+        const auto notes = exportedNotes(sh1010plug::sequenceToMidi(sequence, eighths));
+        CHECK(notes[0] == ExportedNote{60, 0, 180, 127});
+        CHECK(notes[1] == ExportedNote{62, 240, 420, 50});
+        CHECK(notes[3] == ExportedNote{65, 720, 780, 127}); // its own gate
+    }
+    SECTION("the key transposition moves the notes") {
+        sequence.keyShift = -5;
+        CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings))[0].key == 55);
+    }
+    SECTION("the shuffle delays every second step and shortens it") {
+        sh1010plug::MidiExportSettings shuffled;
+        shuffled.shuffle = 1.0;
+        const auto notes = exportedNotes(sh1010plug::sequenceToMidi(sequence, shuffled));
+        CHECK(notes[0] == ExportedNote{60, 0, 60, 127});
+        CHECK(notes[1] == ExportedNote{62, 180, 210, 50});
+        CHECK(notes[3] == ExportedNote{65, 420, 435, 127});
+    }
+    SECTION("an empty sequencer has no notes") {
+        sequence.length = 0;
+        CHECK(sh1010plug::sequenceToMidi(sequence, settings).getNumEvents() == 0);
+    }
+}
+
+TEST_CASE("rests, ties, slides and repeats are written as they sound", "[plugin][midiexport]") {
+    const sh1010plug::MidiExportSettings settings;
+
+    SECTION("a rest is silent, and a tie on the same key is one long note") {
+        auto sequence = sequenceOf({60, 60, 60, 62, 64});
+        sequence.steps[1].tie = true;
+        sequence.steps[2].rest = true;
+        sequence.steps[4].rest = true;
+        CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)) == std::vector<ExportedNote>{{60, 0, 180, 127}, {62, 360, 420, 127}});
+    }
+    SECTION("a slide to another key overlaps it: legato") {
+        auto sequence = sequenceOf({60, 64, 67});
+        sequence.steps[1].slide = true;
+        CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)) ==
+              std::vector<ExportedNote>{{60, 0, 135, 127}, {64, 120, 180, 127}, {67, 240, 300, 127}});
+    }
+    SECTION("a tie after a rest begins a note of its own") {
+        auto sequence = sequenceOf({60, 62});
+        sequence.steps[0].rest = true;
+        sequence.steps[1].tie = true;
+        CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)) == std::vector<ExportedNote>{{62, 120, 180, 127}});
+    }
+    SECTION("the last step tied to the first sounds to the end of the pass") {
+        auto sequence = sequenceOf({60, 62});
+        sequence.steps[0].tie = true;
+        CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)) == std::vector<ExportedNote>{{60, 0, 60, 127}, {62, 120, 240, 127}});
+    }
+    SECTION("a step that repeats is as many notes, the last of them tied on") {
+        auto sequence = sequenceOf({60, 60, 72});
+        sequence.steps[0].ratchet = 3;
+        sequence.steps[1].ratchet = 2;
+        sequence.steps[2].tie = true;
+        CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)) ==
+              std::vector<ExportedNote>{{60, 0, 20, 127}, {60, 40, 60, 127}, {60, 80, 100, 127}, {60, 120, 150, 127}, {60, 180, 255, 127}, {72, 240, 300, 127}});
+    }
+    SECTION("a step with a chance sounds") {
+        auto sequence = sequenceOf({60});
+        sequence.steps[0].chance = 10;
+        CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)).size() == 1);
+    }
+}
+
+TEST_CASE("the chords of the steps are written in poly mode", "[plugin][midiexport][poly]") {
+    auto sequence = sequenceOf({60, 60, 62});
+    sequence.steps[0].chord = {64, 67, 0};
+    sequence.steps[1].chord = {64, 69, 0};
+    sequence.steps[1].tie = true;
+    sh1010plug::MidiExportSettings settings;
+    CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)).size() == 2); // mono: the notes alone
+
+    settings.chords = true;
+    // 60 and 64 go on through the tie, 67 gives way to 69.
+    CHECK(exportedNotes(sh1010plug::sequenceToMidi(sequence, settings)) ==
+          std::vector<ExportedNote>{{60, 0, 180, 127}, {64, 0, 180, 127}, {67, 0, 135, 127}, {69, 120, 180, 127}, {62, 240, 300, 127}});
+}
+
+TEST_CASE("the MIDI file is as long as the sequence and is read back as it was written", "[plugin][midiexport]") {
+    auto sequence = sequenceOf({48, 60, 55});
+    sh1010plug::MidiExportSettings settings;
+    settings.tempo = 125.0;
+    settings.name = "SH1010 1-1";
+    const auto file = juce::File::createTempFile(".mid");
+    REQUIRE(sh1010plug::writeSequenceMidiFile(sequence, settings, file));
+
+    juce::MidiFile read;
+    {
+        juce::FileInputStream stream(file);
+        REQUIRE(stream.openedOk());
+        REQUIRE(read.readFrom(stream));
+    }
+    file.deleteFile();
+    CHECK(read.getTimeFormat() == sh1010plug::kMidiExportTicksPerBeat);
+    REQUIRE(read.getNumTracks() == 1);
+    const auto& track = *read.getTrack(0);
+    CHECK(exportedNotes(track) == std::vector<ExportedNote>{{48, 0, 60, 127}, {60, 120, 180, 127}, {55, 240, 300, 127}});
+    CHECK(track.getEndTime() == 360.0); // the last step's rest belongs to it
+    juce::MidiMessageSequence tempos;
+    read.findAllTempoEvents(tempos);
+    REQUIRE(tempos.getNumEvents() == 1);
+    CHECK(60.0 / tempos.getEventPointer(0)->message.getTempoSecondsPerQuarterNote() == Catch::Approx(125.0));
+    bool named = false;
+    for (const auto* event : track) named = named || (event->message.isTrackNameEvent() && event->message.getTextFromTextMetaEvent() == "SH1010 1-1");
+    CHECK(named);
+
+    sequence.length = 0;
+    CHECK_FALSE(sh1010plug::writeSequenceMidiFile(sequence, settings, file));
+    CHECK_FALSE(file.existsAsFile());
+}
+
+TEST_CASE("the step editor writes the file the host is given, as the panel stands", "[plugin][midiexport]") {
+    DonaldSH1010Processor p;
+    sh1010plug::StepEditor editor(p);
+    CHECK(editor.writeTemporaryMidiFile() == juce::File()); // nothing to drag
+
+    editor.setLength(2);
+    editor.setNote(0, 60);
+    editor.addChordNote(0, 67);
+    editor.setNote(1, 62);
+    setChoice(p, sh1010plug::id::clockSource, 1); // the host's clock
+    setChoice(p, sh1010plug::id::clockDivision, 1); // eighths
+    auto settings = sh1010plug::midiExportSettings(p);
+    CHECK(settings.stepsPerBeat == 2.0);
+    CHECK(settings.gateLength == Catch::Approx(0.5));
+    CHECK(settings.tempo == 0.0); // the host's own
+    CHECK_FALSE(settings.chords);
+    CHECK(settings.name.startsWith("SH1010 "));
+
+    setChoice(p, sh1010plug::id::assignMode, 2); // poly
+    setChoice(p, sh1010plug::id::clockSource, 2);
+    settings = sh1010plug::midiExportSettings(p);
+    CHECK(settings.chords);
+    CHECK(settings.tempo == Catch::Approx(120.0));
+    setChoice(p, sh1010plug::id::clockSource, 0); // by the LFO: sixteenths
+    CHECK(sh1010plug::midiExportSettings(p).stepsPerBeat == 4.0);
+
+    const auto file = editor.writeTemporaryMidiFile();
+    REQUIRE(file.existsAsFile());
+    CHECK(file.hasFileExtension("mid"));
+    juce::MidiFile read;
+    juce::FileInputStream stream(file);
+    REQUIRE(read.readFrom(stream));
+    CHECK(exportedNotes(*read.getTrack(0)).size() == 3);
+    file.deleteFile();
 }

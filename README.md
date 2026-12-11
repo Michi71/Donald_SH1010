@@ -346,6 +346,14 @@ steps.
 
 - The note of a step: drag it up or down. A click behind the last step
   makes the sequence that long; **-**, **+** and **CLEAR** set the length.
+- **MIDI:** drag the button into a track of the host, or onto the desktop,
+  for the sequence as a MIDI file; a click saves the file. It holds one
+  pass as it sounds: the key transposition, the gate lengths, the shuffle,
+  the repeats and, in poly mode, the chords, on the grid of the clock's
+  STEP (sixteenths when the LFO is the clock). A tie on the same key is one
+  long note, a slide or a tie to another key overlaps the two (legato), and
+  a step with a chance is always written. The tempo goes into the file when
+  the sequencer runs at its own.
 - The chord of a step: a right click on its note adds a note at an interval
   from it (up to three, played in poly mode), removes one or clears the
   chord. The marks under the note count them; dragging the note moves the

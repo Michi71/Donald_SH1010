@@ -4,9 +4,25 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <functional>
+#include <memory>
+
 #include "PluginProcessor.h"
 
 namespace sh1010plug {
+
+// A button that can also be dragged out of the window: a click is a click, a drag calls onDragOut once.
+class DragOutButton final : public juce::TextButton {
+  public:
+    using juce::TextButton::TextButton;
+    std::function<void()> onDragOut;
+
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+
+  private:
+    bool draggedOut_ = false;
+};
 
 // The sequencer's steps laid out for editing, 24 or 32 to a page: the note of each
 // step (drag up and down), rest, tie and slide, its gate length and its
@@ -44,6 +60,12 @@ class StepEditor final : public juce::Component, private juce::Timer {
     const DonaldSH1010Processor::Sequence& sequence() const noexcept { return sequence_; }
     void refresh(); // takes the sequencer's steps anew
 
+    // The sequence as a MIDI file (see MidiExport.h): MIDI is dragged into the host, or clicked to save the file.
+    // Writes it to the temporary folder; no file when the sequencer is empty or it could not be written.
+    juce::File writeTemporaryMidiFile();
+    void dragMidiOut();
+    void saveMidi();
+
   private:
     void timerCallback() override;
     void commit();
@@ -59,6 +81,8 @@ class StepEditor final : public juce::Component, private juce::Timer {
     Zone dragZone_ = Zone::None;
     int dragStep_ = -1, dragStart_ = 0;
     juce::TextButton shorter_{"-"}, longer_{"+"}, previous_{"<"}, next_{">"}, clear_{"CLEAR"};
+    DragOutButton midi_{"MIDI"};
+    std::unique_ptr<juce::FileChooser> midiChooser_;
 };
 
 } // namespace sh1010plug
