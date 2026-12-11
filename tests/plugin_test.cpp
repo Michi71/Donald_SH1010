@@ -69,7 +69,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 125);
+    CHECK(ids.size() == 126);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -1766,4 +1766,51 @@ TEST_CASE("the step editor takes a MIDI file that is dropped on it", "[plugin][m
     CHECK(stepsText(editor.sequence()) == written);
     other.deleteFile();
     file.deleteFile();
+}
+
+// ---- recording into the sequence that plays
+
+TEST_CASE("REC writes the keys into the steps of the sequence that plays", "[plugin][sequencer][record]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 256);
+    auto sequence = sequenceOf({48, 48, 48, 48});
+    p.setSequence(sequence);
+    setChoice(p, sh1010plug::id::clockSource, 2); // its own tempo
+    setChoice(p, sh1010plug::id::seqMode, 2);     // PLAY
+    juce::AudioBuffer<float> buffer(2, 256);
+    const auto run = [&](int blocks, int noteOn = -1, int noteOff = -1) {
+        for (int i = 0; i < blocks; ++i) {
+            juce::MidiBuffer midi;
+            if (i == 0 && noteOn >= 0) midi.addEvent(juce::MidiMessage::noteOn(1, noteOn, 0.5f), 0);
+            if (i == blocks - 1 && noteOff >= 0) midi.addEvent(juce::MidiMessage::noteOff(1, noteOff), 200);
+            p.processBlock(buffer, midi);
+        }
+    };
+    run(4);
+    REQUIRE(p.playPosition() >= 0);
+
+    run(2, 72, 72); // without REC
+    CHECK(stepsText(p.sequence()) == stepsText(sequence));
+
+    p.apvts.getParameter(sh1010plug::id::seqRecord)->setValueNotifyingHost(1.0f);
+    run(2, 72, 72);
+    const auto recorded = p.sequence();
+    CHECK(recorded.length == 4);
+    int taken = 0;
+    for (int i = 0; i < 4; ++i)
+        if (recorded.steps[static_cast<size_t>(i)].note == 72) {
+            ++taken;
+            CHECK(recorded.steps[static_cast<size_t>(i)].velocity == 64);
+        }
+    CHECK(taken == 1);
+
+    SECTION("a project opens with REC off") {
+        juce::MemoryBlock state;
+        p.getStateInformation(state);
+        DonaldSH1010Processor q;
+        q.apvts.getParameter(sh1010plug::id::seqRecord)->setValueNotifyingHost(1.0f);
+        q.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        CHECK(q.apvts.getRawParameterValue(sh1010plug::id::seqRecord)->load() < 0.5f);
+        CHECK(stepsText(q.sequence()) == stepsText(recorded)); // what was recorded is kept
+    }
 }

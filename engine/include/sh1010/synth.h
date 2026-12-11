@@ -81,6 +81,7 @@ struct Panel {
     // Function buttons
     bool hold = false;
     bool keyTranspose = false;
+    bool seqRecord = false;     // not in the SH-101: the keys are written into the steps of the sequence that plays
     Cpu::Arp arp = Cpu::Arp::Off;
     Cpu::Seq seq = Cpu::Seq::Off;
     // Beyond the SH-101 (after the SH-01A)
@@ -252,8 +253,15 @@ class Synth {
         // a step being loaded, for KEY TRANSPOSE; else they go to the voices alone, as they always did.
         const bool poly = assign_ == Assign::Poly;
         if (!poly || keysToLine_ || sets || cpu_.seq() != Cpu::Seq::Off)
-            cpu_.keyDown(note, static_cast<int>(std::lround(std::clamp(velocity, 0.0f, 1.0f) * 127.0f)));
+            cpu_.keyDown(note, static_cast<int>(std::lround(std::clamp(velocity, 0.0f, 1.0f) * 127.0f)), lateInStep());
         if (poly && !keysToLine_ && !sets) polyOn(note, velocity);
+    }
+    // Whether the clock is past the middle of the step that plays: a key recorded now belongs to the next.
+    bool lateInStep() const {
+        if (riseLate_) return true; // a shuffled step that has not begun yet
+        const double late = clockOdd_ ? 0.5 * static_cast<double>(panel.shuffle) : 0.0;
+        const double clockPhase = extClock_ ? extPhase_ : lfoPhase_;
+        return (clockPhase - late) / (1.0 - late) > 0.5;
     }
     void noteOff(int note) {
         applyButtons();
@@ -553,6 +561,7 @@ class Synth {
         cpu_.setArp(panel.arp);
         cpu_.setHold(panel.hold || pedal_);
         cpu_.setKeyTransposeButton(panel.keyTranspose);
+        cpu_.setRecord(panel.seqRecord);
         // Poly mode: the sequencer's steps and the arpeggio's notes go to the voices (see playLine). The
         // arpeggio takes the keys with it; over a playing sequence they sound themselves.
         const bool poly = assign_ == Assign::Poly;

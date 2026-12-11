@@ -190,6 +190,7 @@ Layout createLayout() {
     slider(layout, id::wavePosition, "Wave Position", 0.0f);
     layout.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{id::waveOctave, 1}, "Wave Oscillator Octave", -2, 2, 0));
     choice(layout, id::filterType, "Filter Type", {"Low Pass", "Band Pass", "High Pass", "Notch"}, 0);
+    button(layout, id::seqRecord, "Sequencer Record");
     return layout;
 }
 
@@ -221,6 +222,7 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       bendVco_(state.getRawParameterValue(id::bendVco)), bendVcf_(state.getRawParameterValue(id::bendVcf)),
       lfoMod_(state.getRawParameterValue(id::lfoMod)), tune_(state.getRawParameterValue(id::tune)),
       hold_(state.getRawParameterValue(id::hold)), keyTranspose_(state.getRawParameterValue(id::keyTranspose)),
+      seqRecord_(state.getRawParameterValue(id::seqRecord)),
       arpMode_(state.getRawParameterValue(id::arpMode)), seqMode_(state.getRawParameterValue(id::seqMode)),
       clockSource_(state.getRawParameterValue(id::clockSource)), clockDivision_(state.getRawParameterValue(id::clockDivision)),
       lfoAdvanced_(state.getRawParameterValue(id::lfoAdvanced)), noiseVariation_(state.getRawParameterValue(id::noiseVariation)),
@@ -289,6 +291,7 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.tune = tune_->load();
     panel.hold = hold_->load() > 0.5f;
     panel.keyTranspose = keyTranspose_->load() > 0.5f;
+    panel.seqRecord = seqRecord_->load() > 0.5f;
     panel.arp = static_cast<Cpu::Arp>(index(arpMode_));
     panel.seq = static_cast<Cpu::Seq>(index(seqMode_));
     panel.lfoAdvanced = lfoAdvanced_->load() > 0.5f;

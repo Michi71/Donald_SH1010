@@ -186,6 +186,14 @@ instrument described above.
   voices; the keys go to the voices directly, HOLD sustains) and chord
   (voices 2 to 4, each with its switch and its distance from the key in
   semitones).
+- **REC:** while the sequence plays, the keys are written into its steps.
+  A key takes the place of the step that plays, or of the next when it
+  comes in the later half of it, with its velocity; a key that is held is
+  tied into the steps that follow, and keys that are down together are one
+  step with a chord in poly mode. The other steps stay as they are, so a
+  sequence is built up pass by pass. An empty sequencer gets 16 rests to
+  record into. The button can be MIDI learned, and a project opens with it
+  off.
 - **Sequencer and arpeggio in poly mode:** every step and every note of the
   arpeggio takes a voice of its own, so it rings out with its release while
   the next ones sound. The arpeggio takes the keys with it. Over a playing

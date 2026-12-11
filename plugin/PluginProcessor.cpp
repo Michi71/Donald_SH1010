@@ -661,6 +661,9 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     // A value that is not a number would go through the parameter into the filter: such a parameter takes its default.
     for (auto child : state)
         if (child.hasProperty("value") && !std::isfinite(static_cast<double>(child.getProperty("value")))) child.removeProperty("value", nullptr);
+    // The recording is nothing to come back to: a project opens with it off.
+    for (auto child : state)
+        if (child.getProperty("id").toString() == sh1010plug::id::seqRecord) child.removeProperty("value", nullptr);
     if (const auto tuning = state.getProperty("tuning").toString(); tuning.isEmpty() || !loadTuning(tuning, state.getProperty("tuningName").toString()))
         clearTuning();
     // a state from before MIDI learn has no such property: no controllers

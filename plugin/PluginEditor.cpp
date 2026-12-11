@@ -126,6 +126,7 @@ DonaldSH1010Panel::DonaldSH1010Panel(DonaldSH1010Processor& p)
     beginSection("SEQUENCER");
     place(lamp(id::seqMode, "LOAD", LampButton::Kind::Choice, 1), kButton);
     place(lamp(id::seqMode, "PLAY", LampButton::Kind::Choice, 2), kButton);
+    place(lamp(id::seqRecord, "REC", LampButton::Kind::Toggle), kButton); // while it plays, the keys are written into its steps
     endSection();
     stepsArea_ = sections_.back().bounds.withTrimmedTop(kHeader + 118).reduced(6, 4);
 

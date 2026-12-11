@@ -376,3 +376,159 @@ TEST_CASE("a sequence given while loading is loaded on from its end, and its not
     CHECK(cpu.step(0).note == 48);
     CHECK(cpu.step(2).note == 72);
 }
+
+// ---- recording into the sequence that plays (not in the SH-101)
+
+namespace {
+
+// 60 62 64 65, playing, its first step sounding.
+Cpu recordingCpu() {
+    Cpu cpu;
+    cpu.setSeq(Cpu::Seq::Load);
+    for (const int key : {60, 62, 64, 65}) {
+        cpu.keyDown(key);
+        cpu.keyUp(key);
+    }
+    cpu.setSeq(Cpu::Seq::Play);
+    cpu.clockRise();
+    cpu.setRecord(true);
+    return cpu;
+}
+
+} // namespace
+
+TEST_CASE("a key recorded while the sequence plays takes the place of the step that plays", "[cpu][modern][record]") {
+    auto cpu = recordingCpu();
+    REQUIRE(cpu.note() == 60);
+    const uint32_t triggers = cpu.triggerCount();
+    cpu.keyDown(72, 90);
+    CHECK(cpu.step(0).note == 72);
+    CHECK(cpu.step(0).velocity == 90);
+    CHECK_FALSE(cpu.step(0).rest);
+    CHECK_FALSE(cpu.step(0).tie);
+    CHECK(cpu.note() == 72); // and is heard at once
+    CHECK(cpu.velocity() == 90);
+    CHECK(cpu.gate());
+    CHECK(cpu.triggerCount() == triggers + 1);
+    cpu.keyUp(72);
+    cpu.clockFall();
+    CHECK_FALSE(cpu.gate());
+    CHECK(cpu.sequenceLength() == 4);
+    CHECK(clockNotes(cpu, 4) == std::vector<int>{62, 64, 65, 72}); // the others are as they were
+}
+
+TEST_CASE("a key that comes late in a step is recorded into the next", "[cpu][modern][record]") {
+    auto cpu = recordingCpu();
+    cpu.keyDown(72, 100, true);
+    cpu.keyUp(72);
+    CHECK(cpu.step(0).note == 60);
+    CHECK(cpu.step(1).note == 72);
+    CHECK(cpu.note() == 60); // the step that plays is left alone
+    cpu.clockFall();
+    CHECK(clockNotes(cpu, 4) == std::vector<int>{72, 64, 65, 60});
+
+    // Late in the last step: the first.
+    cpu.clockRise();
+    cpu.clockFall();
+    cpu.clockRise();
+    cpu.clockFall();
+    cpu.clockRise();
+    REQUIRE(cpu.playPosition() == 3);
+    cpu.keyDown(48, 100, true);
+    cpu.keyUp(48);
+    CHECK(cpu.step(0).note == 48);
+}
+
+TEST_CASE("a recorded key that is held is tied into the steps that follow", "[cpu][modern][record]") {
+    auto cpu = recordingCpu();
+    cpu.keyDown(70);
+    cpu.clockFall();
+    CHECK(cpu.gate()); // it sounds on
+    cpu.clockRise();
+    CHECK(cpu.step(1).note == 70);
+    CHECK(cpu.step(1).tie);
+    CHECK(cpu.gate());
+    CHECK(cpu.joined());
+    cpu.clockFall();
+    cpu.clockRise();
+    CHECK(cpu.step(2).note == 70);
+    CHECK(cpu.step(2).tie);
+    cpu.keyUp(70);
+    cpu.clockFall();
+    CHECK_FALSE(cpu.gate());
+    cpu.clockRise();
+    CHECK(cpu.step(3).note == 65); // released: the last step is as it was
+    CHECK_FALSE(cpu.step(3).tie);
+    CHECK(cpu.note() == 65);
+    cpu.clockFall();
+    cpu.setRecord(false);
+    cpu.clockRise();
+    CHECK(cpu.note() == 70);
+    cpu.clockFall();
+    CHECK(cpu.gate()); // played back: one note of three steps
+}
+
+TEST_CASE("recording into an empty sequencer makes a bar of rests to record into", "[cpu][modern][record]") {
+    Cpu cpu;
+    cpu.setSeq(Cpu::Seq::Play);
+    cpu.setRecord(true);
+    cpu.clockRise();
+    cpu.clockFall();
+    CHECK(cpu.sequenceLength() == 0);
+    cpu.keyDown(60, 80);
+    cpu.keyUp(60);
+    REQUIRE(cpu.sequenceLength() == Cpu::kRecordSteps);
+    CHECK(cpu.step(0).note == 60);
+    CHECK_FALSE(cpu.step(0).rest);
+    for (int i = 1; i < Cpu::kRecordSteps; ++i) CHECK(cpu.step(i).rest);
+    CHECK(clockNote(cpu) == 60);
+    CHECK(clockNote(cpu) == -1);
+}
+
+TEST_CASE("keys recorded together are a chord in poly mode, and one step each without it", "[cpu][modern][record][poly]") {
+    SECTION("poly") {
+        auto cpu = recordingCpu();
+        cpu.setChordLoad(true);
+        cpu.keyDown(60);
+        cpu.keyDown(64);
+        cpu.keyDown(67);
+        cpu.keyDown(64); // again: once
+        CHECK(cpu.step(0).note == 60);
+        CHECK(cpu.step(0).chord == std::array<uint8_t, 3>{64, 67, 0});
+        cpu.allKeysUp();
+        cpu.keyDown(72); // the next key is a step of its own
+        CHECK(cpu.step(0).note == 72);
+        CHECK(cpu.step(0).chord == std::array<uint8_t, 3>{0, 0, 0});
+    }
+    SECTION("mono") {
+        auto cpu = recordingCpu();
+        cpu.keyDown(60);
+        cpu.keyDown(64);
+        CHECK(cpu.step(0).note == 64);
+        CHECK(cpu.step(0).chord == std::array<uint8_t, 3>{0, 0, 0});
+    }
+}
+
+TEST_CASE("a recorded step plays at the pitch of its key, whatever the key transposition", "[cpu][modern][record]") {
+    auto cpu = recordingCpu();
+    cpu.setKeyShift(5);
+    cpu.keyDown(65);
+    cpu.keyUp(65);
+    CHECK(cpu.step(0).note == 60); // 65 with the 5 that playing adds
+}
+
+TEST_CASE("without REC the keys leave a playing sequence alone, and REC does nothing while it stands", "[cpu][modern][record]") {
+    auto cpu = recordingCpu();
+    cpu.setRecord(false);
+    cpu.keyDown(72);
+    cpu.keyUp(72);
+    CHECK(cpu.step(0).note == 60);
+    CHECK(cpu.note() == 60);
+
+    Cpu standing;
+    standing.setRecord(true);
+    standing.keyDown(60);
+    CHECK(standing.sequenceLength() == 0);
+    CHECK(standing.gate()); // the key plays
+    CHECK(standing.note() == 60);
+}

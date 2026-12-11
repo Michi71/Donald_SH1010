@@ -55,6 +55,7 @@ inline constexpr const char* tune = "tune";
 // Function buttons
 inline constexpr const char* hold = "hold";
 inline constexpr const char* keyTranspose = "keyTranspose";
+inline constexpr const char* seqRecord = "seqRecord";
 inline constexpr const char* arpMode = "arpMode";
 inline constexpr const char* seqMode = "seqMode";
 // EXT CLK IN
@@ -251,6 +252,7 @@ class PanelReader {
     std::atomic<float>* tune_;
     std::atomic<float>* hold_;
     std::atomic<float>* keyTranspose_;
+    std::atomic<float>* seqRecord_;
     std::atomic<float>* arpMode_;
     std::atomic<float>* seqMode_;
     std::atomic<float>* clockSource_;

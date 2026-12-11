@@ -49,6 +49,7 @@ class Cpu {
     static constexpr int kStepNotes = 4; // the note and its chord
 
     static constexpr int kMaxSteps = cal::kSequencerSteps;
+    static constexpr int kRecordSteps = 16; // what recording into an empty sequencer makes
 
     void reset() {
         physical_.reset();
@@ -61,6 +62,8 @@ class Cpu {
         clockReset_ = false;
         playPos_ = -1;
         chordOpen_ = false;
+        recordHolding_ = false;
+        recordStep_ = -1;
         keyVelocity_ = sequencerVelocity_ = 127;
         if (seq_ == Seq::Load) seq_ = Seq::Off;
     }
@@ -112,6 +115,12 @@ class Cpu {
     // sequencer step sounds (as a part of the step; the SH-101 has one half).
     // Poly mode: keys that are down together while loading are one step, not one after the other.
     void setChordLoad(bool on) { chordLoad_ = on; }
+    // Not in the SH-101: while the sequence plays, the keys are written into its steps (see keyDown).
+    void setRecord(bool on) {
+        record_ = on;
+        if (!on) recordHolding_ = false;
+    }
+    bool record() const { return record_; }
     void setArpOctaves(int octaves) { arpOctaves_ = octaves < 1 ? 1 : (octaves > 4 ? 4 : octaves); }
     void setGateLength(float fraction) { gateLength_ = fraction; }
     // How often the step that is playing sounds within its time, and the notes after the first.
@@ -156,7 +165,9 @@ class Cpu {
 
     // The velocity (1..127) is kept for the voice and for a step being loaded;
     // the SH-101's own keyboard has none.
-    void keyDown(int key, int velocity = 127) {
+    // ahead: the key comes in the later half of the step that plays, and belongs to the one to come (for the
+    // recording of a playing sequence).
+    void keyDown(int key, int velocity = 127, bool ahead = false) {
         if (key < 0 || key > 127 || physical_[static_cast<size_t>(key)]) return;
         const bool firstKey = physical_.none();
         physical_.set(static_cast<size_t>(key));
@@ -165,7 +176,10 @@ class Cpu {
             setKeyShiftFrom(key); // the key sets the transposition and is not played
             return;
         }
-        if (seq_ == Seq::Play) return; // the sequencer has the voice
+        if (seq_ == Seq::Play) { // the sequencer has the voice
+            if (record_) recordKey(key, velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity), ahead, firstKey);
+            return;
+        }
         keyVelocity_ = static_cast<uint8_t>(velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity));
 
         if (holding() && firstKey) { // a new chord replaces the held one
@@ -199,7 +213,10 @@ class Cpu {
     void keyUp(int key) {
         if (key < 0 || key > 127 || !physical_[static_cast<size_t>(key)]) return;
         physical_.reset(static_cast<size_t>(key));
-        if (physical_.none()) chordOpen_ = false; // the next key is the next step
+        if (physical_.none()) {
+            chordOpen_ = false; // the next key is the next step
+            recordHolding_ = false;
+        }
         if (!active_[static_cast<size_t>(key)] || holding()) return;
         active_.reset(static_cast<size_t>(key));
         orderRemove(key);
@@ -209,6 +226,7 @@ class Cpu {
     void allKeysUp() {
         physical_.reset();
         chordOpen_ = false;
+        recordHolding_ = false;
         if (holding()) return;
         active_.reset();
         orderCount_ = 0;
@@ -223,6 +241,15 @@ class Cpu {
         if (seq_ == Seq::Play) {
             if (length_ == 0) return;
             playPos_ = (playPos_ + 1) % length_;
+            if (record_ && recordHolding_ && recordStep_ >= 0 && playPos_ != recordStep_) {
+                // The keys that were recorded are still down: the step is theirs too, tied to the one before.
+                Step held = steps_[static_cast<size_t>(recordStep_)];
+                held.tie = true;
+                held.slide = false;
+                held.ratchet = 1;
+                steps_[static_cast<size_t>(playPos_)] = held;
+                recordStep_ = playPos_;
+            }
             const Step& step = steps_[static_cast<size_t>(playPos_)];
             stepSounds_ = !step.rest;
             if (stepSounds_ && step.chance < 100) { // a draw of its own, which leaves the LFO's random wave as it was
@@ -263,6 +290,7 @@ class Cpu {
         // A sequencer step sounds for the high half of the clock, unless the
         // next step is tied to it.
         if (seq_ != Seq::Play || length_ == 0 || !gate_) return;
+        if (record_ && recordHolding_ && recordStep_ == playPos_) return; // a key held while recording: the next step will be tied
         const Step& next = steps_[static_cast<size_t>((playPos_ + 1) % length_)];
         if (next.rest || !(next.tie || next.slide)) gate_ = false;
     }
@@ -334,6 +362,53 @@ class Cpu {
 
   private:
     static int clampNote(int note) { return note < 0 ? 0 : (note > 127 ? 127 : note); }
+
+    // A key while the sequence plays and records: it takes the place of the step that plays, or of the next when
+    // it comes late in it. Keys that are down together are one step with a chord in poly mode; held on, they are
+    // tied into the steps that follow (see clockRise). An empty sequencer gets a bar of rests to record into.
+    void recordKey(int key, int velocity, bool ahead, bool firstKey) {
+        if (length_ == 0) {
+            length_ = kRecordSteps < kMaxSteps ? kRecordSteps : kMaxSteps;
+            for (int i = 0; i < length_; ++i) {
+                steps_[static_cast<size_t>(i)] = Step{};
+                steps_[static_cast<size_t>(i)].rest = true;
+            }
+            playPos_ = -1;
+        }
+        // The step sounds at the pitch the key has: what is added when it plays is taken off here.
+        const auto note = static_cast<uint8_t>(clampNote(key + 12 * transpose_ - keyShift_));
+        if (chordLoad_ && recordHolding_ && !firstKey && recordStep_ >= 0 && recordStep_ < length_) { // another key of that step
+            auto& step = steps_[static_cast<size_t>(recordStep_)];
+            for (auto& more : step.chord)
+                if (more == 0 && note != 0 && note != step.note) {
+                    more = note;
+                    break;
+                } else if (more == note) {
+                    break;
+                }
+            return;
+        }
+        const int target = playPos_ < 0 ? 0 : (ahead ? (playPos_ + 1) % length_ : playPos_);
+        Step step;
+        step.note = note;
+        step.velocity = static_cast<uint8_t>(velocity);
+        steps_[static_cast<size_t>(target)] = step;
+        recordStep_ = target;
+        recordHolding_ = true;
+        // The step that plays is heard at once, as the sequencer would have played it. In poly mode the key
+        // sounds on a voice of its own.
+        if (target == playPos_ && !chordLoad_) {
+            sequencerNote_ = note;
+            sequencerVelocity_ = step.velocity;
+            fromSequencer_ = true;
+            stepSounds_ = true;
+            glide_ = portamento_ == Portamento::On;
+            joined_ = false;
+            gate_ = true;
+            ++trigger_;
+            ++noteCount_;
+        }
+    }
 
     bool holding() const { return hold_ && seq_ != Seq::Load; }
     bool arpOn() const { return arp_ != Arp::Off && seq_ == Seq::Off; }
@@ -525,6 +600,9 @@ class Cpu {
     int transpose_ = 0;
     bool hold_ = false;
     bool chordLoad_ = false;
+    bool record_ = false;
+    bool recordHolding_ = false; // a recorded key is still down
+    int recordStep_ = -1;        // the step it was written to
     bool chordOpen_ = false; // loading: the step just stored takes the keys that follow while one is down
     bool joined_ = false;
     uint32_t noteCount_ = 0;
