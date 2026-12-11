@@ -27,8 +27,9 @@ class DragOutButton final : public juce::TextButton {
 // The sequencer's steps laid out for editing, 24 or 32 to a page: the note of each
 // step (drag up and down), rest, tie and slide, its gate length and its
 // velocity, and the chord it holds for poly mode (a right click on the note).
+// A MIDI file dropped on it becomes the steps.
 // Not in the SH-101, where the steps can only be played in.
-class StepEditor final : public juce::Component, private juce::Timer {
+class StepEditor final : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer {
   public:
     // Steps to a page: 32 over the full width, 24 when it shares the row.
     int perPage() const noexcept { return getWidth() >= 1200 ? 32 : 24; }
@@ -65,6 +66,11 @@ class StepEditor final : public juce::Component, private juce::Timer {
     juce::File writeTemporaryMidiFile();
     void dragMidiOut();
     void saveMidi();
+    // A MIDI file laid on the steps (see MidiImport.h): dropped on the step editor, or by LOAD FILE. False, with
+    // the sequencer as it was, when the file has no notes to take.
+    bool importMidiFile(const juce::File& file);
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
 
   private:
     void timerCallback() override;

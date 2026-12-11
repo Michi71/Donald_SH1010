@@ -15,6 +15,7 @@
 
 #include "FactoryPresets.h"
 #include "MidiExport.h"
+#include "MidiImport.h"
 #include "Parameters.h"
 #include "PatchImport.h"
 #include "PanelComponents.h"
@@ -1573,5 +1574,196 @@ TEST_CASE("the step editor writes the file the host is given, as the panel stand
     juce::FileInputStream stream(file);
     REQUIRE(read.readFrom(stream));
     CHECK(exportedNotes(*read.getTrack(0)).size() == 3);
+    file.deleteFile();
+}
+
+// ---- a MIDI file laid on the steps
+
+namespace {
+
+// The steps as a text, for a failed comparison to show them.
+std::string stepsText(const DonaldSH1010Processor::Sequence& sequence) {
+    std::string text = std::to_string(sequence.length) + " steps, key " + std::to_string(sequence.keyShift) + ":";
+    for (int i = 0; i < sequence.length; ++i) {
+        const auto& step = sequence.steps[static_cast<size_t>(i)];
+        if (step.rest) {
+            text += " -";
+            continue;
+        }
+        text += " " + std::to_string(step.note);
+        for (const auto note : step.chord)
+            if (note != 0) text += "+" + std::to_string(note);
+        text += "v" + std::to_string(step.velocity) + "g" + std::to_string(step.gate);
+        if (step.tie) text += "T";
+        if (step.slide) text += "S";
+        if (step.ratchet > 1) text += "x" + std::to_string(step.ratchet);
+    }
+    return text;
+}
+
+// Written and read again.
+std::string roundTrip(const DonaldSH1010Processor::Sequence& sequence, const sh1010plug::MidiExportSettings& written) {
+    sh1010plug::MidiImportSettings read;
+    read.stepsPerBeat = written.stepsPerBeat;
+    read.gateLength = written.gateLength;
+    read.shuffle = written.shuffle;
+    const auto back = sh1010plug::midiToSequence(sh1010plug::sequenceToMidiFile(sequence, written), read);
+    REQUIRE(back.has_value());
+    return stepsText(*back);
+}
+
+juce::MidiFile fileOf(std::initializer_list<ExportedNote> notes, int ticksPerBeat = 480, int end = 0) {
+    juce::MidiMessageSequence conductor, track;
+    conductor.addEvent(juce::MidiMessage::tempoMetaEvent(500000), 0.0);
+    for (const auto& note : notes) {
+        track.addEvent(juce::MidiMessage::noteOn(3, note.key, static_cast<juce::uint8>(note.velocity)), note.on);
+        track.addEvent(juce::MidiMessage::noteOff(3, note.key), note.off);
+    }
+    if (end > 0) track.addEvent(juce::MidiMessage::endOfTrack(), end);
+    track.updateMatchedPairs();
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote(ticksPerBeat);
+    file.addTrack(conductor); // a track without notes comes first, as the hosts write it
+    file.addTrack(track);
+    return file;
+}
+
+} // namespace
+
+TEST_CASE("what the MIDI export writes is read back as the steps it came from", "[plugin][midiimport]") {
+    sh1010plug::MidiExportSettings settings;
+
+    SECTION("notes, velocities, gates and the rests at the end") {
+        auto sequence = sequenceOf({60, 62, 64, 65, 60, 60});
+        sequence.steps[1].velocity = 50;
+        sequence.steps[2].gate = 100;
+        sequence.steps[3].gate = 25;
+        sequence.steps[4].rest = true;
+        sequence.steps[5].rest = true;
+        CHECK(roundTrip(sequence, settings) == stepsText(sequence));
+    }
+    SECTION("ties and slides") {
+        auto sequence = sequenceOf({60, 60, 60, 64, 67, 67});
+        sequence.steps[1].tie = true;
+        sequence.steps[2].tie = true;
+        sequence.steps[2].gate = 80;
+        sequence.steps[4].slide = true;
+        sequence.steps[5].rest = true;
+        CHECK(roundTrip(sequence, settings) == stepsText(sequence));
+    }
+    SECTION("a tie to another key comes back as a slide") {
+        auto sequence = sequenceOf({60, 64});
+        sequence.steps[1].tie = true;
+        auto slid = sequence;
+        slid.steps[1].tie = false;
+        slid.steps[1].slide = true;
+        CHECK(roundTrip(sequence, settings) == stepsText(slid));
+    }
+    SECTION("steps that repeat") {
+        auto sequence = sequenceOf({60, 62, 64, 65});
+        sequence.steps[0].ratchet = 2;
+        sequence.steps[1].ratchet = 3;
+        sequence.steps[2].ratchet = 4;
+        sequence.steps[2].gate = 80;
+        CHECK(roundTrip(sequence, settings) == stepsText(sequence));
+    }
+    SECTION("chords, tied on") {
+        auto sequence = sequenceOf({60, 60, 62});
+        sequence.steps[0].chord = {64, 67, 0};
+        sequence.steps[1].chord = {64, 69, 0};
+        sequence.steps[1].tie = true;
+        sequence.steps[2].chord = {65, 69, 72};
+        settings.chords = true;
+        CHECK(roundTrip(sequence, settings) == stepsText(sequence));
+    }
+    SECTION("another grid, another gate, shuffled") {
+        auto sequence = sequenceOf({48, 60, 48, 63, 55});
+        sequence.steps[3].gate = 30;
+        settings.stepsPerBeat = 3.0;
+        settings.gateLength = 0.7;
+        settings.shuffle = 0.6;
+        CHECK(roundTrip(sequence, settings) == stepsText(sequence));
+    }
+    SECTION("the key transposition is in the notes") {
+        auto sequence = sequenceOf({60, 62});
+        sequence.keyShift = 3;
+        CHECK(roundTrip(sequence, settings) == stepsText(sequenceOf({63, 65})));
+    }
+}
+
+TEST_CASE("a MIDI file of a host is laid on the steps", "[plugin][midiimport]") {
+    const sh1010plug::MidiImportSettings settings;
+
+    SECTION("notes a little off the grid, at another resolution, with a rest and a long note") {
+        // 960 to the beat: a step is 240. The third step is empty, the fourth sounds for three.
+        const auto read = sh1010plug::midiToSequence(fileOf({{60, 6, 120, 100}, {63, 232, 350, 90}, {67, 725, 1400, 80}}, 960, 1920), settings);
+        REQUIRE(read.has_value());
+        CHECK(stepsText(*read) == "8 steps, key 0: 60v100g0 63v90g46 - 67v80g0 67v80g0T 67v80g83T - -");
+    }
+    SECTION("without an end of its own the sequence ends with its last note") {
+        const auto read = sh1010plug::midiToSequence(fileOf({{60, 0, 60, 100}, {62, 240, 300, 100}}), settings);
+        REQUIRE(read.has_value());
+        CHECK(read->length == 3);
+    }
+    SECTION("eighths on a grid of sixteenths leave every second step empty") {
+        const auto read = sh1010plug::midiToSequence(fileOf({{60, 0, 240, 100}, {62, 240, 480, 100}}), settings);
+        REQUIRE(read.has_value());
+        CHECK(stepsText(*read) == "4 steps, key 0: 60v100g0 60v100g100T 62v100g0 62v100g100T");
+    }
+    SECTION("more keys than a step holds: the lowest four") {
+        const auto read = sh1010plug::midiToSequence(fileOf({{72, 0, 60, 100}, {60, 0, 60, 90}, {64, 0, 60, 100}, {67, 0, 60, 100}, {76, 0, 60, 100}}), settings);
+        REQUIRE(read.has_value());
+        CHECK(stepsText(*read) == "1 steps, key 0: 60+64+67+72v90g0");
+    }
+    SECTION("more steps than the sequencer holds: the first hundred") {
+        juce::MidiMessageSequence track;
+        for (int i = 0; i < 150; ++i) {
+            track.addEvent(juce::MidiMessage::noteOn(1, 48 + i % 12, static_cast<juce::uint8>(100)), i * 120.0);
+            track.addEvent(juce::MidiMessage::noteOff(1, 48 + i % 12), i * 120.0 + 60.0);
+        }
+        track.updateMatchedPairs();
+        juce::MidiFile file;
+        file.setTicksPerQuarterNote(480);
+        file.addTrack(track);
+        const auto read = sh1010plug::midiToSequence(file, settings);
+        REQUIRE(read.has_value());
+        CHECK(read->length == sh1010::Cpu::kMaxSteps);
+        CHECK(read->steps[99].note == 48 + 99 % 12);
+    }
+    SECTION("a file without notes, or with its time in frames, is none") {
+        CHECK_FALSE(sh1010plug::midiToSequence(fileOf({}), settings).has_value());
+        auto frames = fileOf({{60, 0, 60, 100}});
+        frames.setSmpteTimeFormat(25, 40);
+        CHECK_FALSE(sh1010plug::midiToSequence(frames, settings).has_value());
+    }
+}
+
+TEST_CASE("the step editor takes a MIDI file that is dropped on it", "[plugin][midiimport]") {
+    DonaldSH1010Processor p;
+    sh1010plug::StepEditor editor(p);
+    editor.setLength(3);
+    editor.setNote(0, 55);
+    editor.setNote(1, 58);
+    editor.toggle(1, sh1010plug::StepEditor::Zone::Slide);
+    editor.setNote(2, 62);
+    editor.setGate(2, 30);
+    const auto written = stepsText(editor.sequence());
+    const auto file = editor.writeTemporaryMidiFile();
+    REQUIRE(file.existsAsFile());
+
+    CHECK(editor.isInterestedInFileDrag({file.getFullPathName()}));
+    CHECK_FALSE(editor.isInterestedInFileDrag({"/tmp/patch.PRM", "/tmp/song.wav"}));
+
+    editor.setLength(0);
+    editor.filesDropped({"/tmp/song.wav", file.getFullPathName()}, 10, 10);
+    CHECK(stepsText(editor.sequence()) == written);
+    CHECK(stepsText(p.sequence()) == written); // and the sequencer has them
+
+    // What is no MIDI file leaves the steps as they are.
+    const auto other = juce::File::createTempFile(".mid");
+    other.replaceWithText("not a MIDI file");
+    CHECK_FALSE(editor.importMidiFile(other));
+    CHECK(stepsText(editor.sequence()) == written);
+    other.deleteFile();
     file.deleteFile();
 }

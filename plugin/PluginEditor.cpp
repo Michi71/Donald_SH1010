@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "PluginEditor.h"
 
+#include "MidiImport.h"
 #include "PatchImport.h"
 #include "Skin.h"
 
@@ -246,7 +247,7 @@ void DonaldSH1010Panel::buildTitle() {
     writePattern_.onClick = [this] { processor_.writePattern(patternSlot_.getSelectedId() - 1); };
     put(writePattern_, 62);
 
-    loadPatch_.setTooltip("Load a patch or pattern file of the Roland SH-01A (.PRM)");
+    loadPatch_.setTooltip("Load a patch or pattern file of the Roland SH-01A (.PRM), or a MIDI file onto the sequencer's steps");
     loadPatch_.setBounds(kWidth - kMargin - 104, y, 104, height);
     loadPatch_.onClick = [this] { loadPatch(); };
     addAndMakeVisible(loadPatch_);
@@ -576,11 +577,17 @@ void DonaldSH1010Panel::showPatchMenu() {
 }
 
 void DonaldSH1010Panel::loadPatch() {
-    patchChooser_ = std::make_unique<juce::FileChooser>("Load an SH-01A patch or pattern", juce::File(), "*.PRM;*.prm");
+    patchChooser_ = std::make_unique<juce::FileChooser>("Load an SH-01A patch or pattern, or a MIDI file", juce::File(), "*.PRM;*.prm;*.mid;*.midi");
     patchChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                [this](const juce::FileChooser& chooser) {
                                    const auto file = chooser.getResult();
                                    if (!file.existsAsFile()) return; // cancelled
+                                   if (sh1010plug::isMidiFileName(file)) { // onto the sequencer's steps
+                                       if (!stepEditor_.importMidiFile(file))
+                                           juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Load file",
+                                                                                  file.getFileName() + " has no notes the sequencer could take.");
+                                       return;
+                                   }
                                    const auto text = smallFileText(file);
                                    if (const auto patch = sh1010plug::parseSh01aPatch(text); patch.valid()) {
                                        sh1010plug::applyPatch(patch, processor_.apvts);

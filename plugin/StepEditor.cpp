@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "MidiExport.h"
+#include "MidiImport.h"
 #include "PanelComponents.h"
 #include "Skin.h"
 
@@ -50,7 +51,7 @@ void DragOutButton::mouseUp(const juce::MouseEvent& event) {
 StepEditor::StepEditor(DonaldSH1010Processor& processor) : processor_(processor) {
     for (auto* button : {&shorter_, &longer_, &previous_, &next_, &clear_}) addAndMakeVisible(*button);
     addAndMakeVisible(midi_);
-    midi_.setTooltip("Drag into the host: the sequence as a MIDI file. A click saves the file");
+    midi_.setTooltip("Drag into the host: the sequence as a MIDI file. A click saves the file. A MIDI file dropped on the steps is loaded");
     midi_.setMouseCursor(juce::MouseCursor::DraggingHandCursor);
     midi_.onDragOut = [this] { dragMidiOut(); };
     midi_.onClick = [this] { saveMidi(); };
@@ -105,6 +106,32 @@ void StepEditor::saveMidi() {
                                       juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "MIDI file",
                                                                              "The file could not be written.");
                               });
+}
+
+bool StepEditor::importMidiFile(const juce::File& file) {
+    const auto read = readSequenceMidiFile(file, midiImportSettings(processor_));
+    if (!read) return false;
+    processor_.setSequence(*read);
+    sequence_ = *read;
+    setPage(0);
+    repaint();
+    return true;
+}
+
+bool StepEditor::isInterestedInFileDrag(const juce::StringArray& files) {
+    for (const auto& path : files)
+        if (isMidiFileName(juce::File(path))) return true;
+    return false;
+}
+
+void StepEditor::filesDropped(const juce::StringArray& files, int, int) {
+    for (const auto& path : files)
+        if (const juce::File file(path); isMidiFileName(file)) {
+            if (!importMidiFile(file))
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "MIDI file",
+                                                       file.getFileName() + " has no notes the sequencer could take.");
+            return; // the first of them
+        }
 }
 
 void StepEditor::refresh() {

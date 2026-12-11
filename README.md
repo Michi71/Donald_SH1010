@@ -354,6 +354,17 @@ steps.
   long note, a slide or a tie to another key overlaps the two (legato), and
   a step with a chance is always written. The tempo goes into the file when
   the sequencer runs at its own.
+- **A MIDI file onto the steps:** drop it on the step editor, or pick it
+  with **LOAD FILE**. Its first track with notes is laid on the grid of the
+  clock's STEP, up to 100 steps: a note goes to the step it begins nearest
+  to, notes that begin together are a chord (the lowest is the step's
+  note, up to three more sound in poly mode), an empty step is a rest or,
+  under a note that still sounds, a tie. A note that begins while the one
+  before still sounds is slid to, the same key two to four times within a
+  step is a step that repeats, and the length of a note sets the gate of
+  its step unless it is the panel's GATE. A file the MIDI button wrote
+  comes back as it was, but for a tie to another key, which comes back as
+  a slide. The tempo of the file is not taken.
 - The chord of a step: a right click on its note adds a note at an interval
   from it (up to three, played in poly mode), removes one or clears the
   chord. The marks under the note count them; dragging the note moves the
