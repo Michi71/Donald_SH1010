@@ -1,8 +1,17 @@
-# Donald SH1010 0.4.1
+# Donald SH1010 0.4.2
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## Fixed in 0.4.2
+- **Choosing a patch:** a click on a patch in the PATCH list sometimes did
+  not load it. The list of 64 patches was one column taller than the screen
+  and scrolled; near its ends a click scrolled it instead, and a click right
+  after it scrolled could choose the patch that was highlighted before. The
+  list now shows two banks to a column and never scrolls, and the PATTERN
+  list one bank to a column.
+- Nothing else changed: the sound, the patches and the sessions are those of 0.4.1.
 
 ## Fixed in 0.4.1
 - **macOS 10.15 Catalina:** the plugins are now built for macOS 10.15 and
