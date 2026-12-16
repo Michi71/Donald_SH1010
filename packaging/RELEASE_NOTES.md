@@ -1,8 +1,14 @@
-# Donald SH1010 0.4.0
+# Donald SH1010 0.4.1
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## Fixed in 0.4.1
+- **macOS 10.15 Catalina:** the plugins are now built for macOS 10.15 and
+  later. Until now they required macOS 11 Big Sur, and on Catalina they did
+  not load reliably ([issue #1 of Donald SH1010](https://github.com/Michi71/Donald_SH1010/issues/1)).
+- Nothing else changed: the sound, the patches and the sessions are those of 0.4.0.
 
 ## New in 0.4.0
 - The window can be resized: drag its lower right corner, or right click
