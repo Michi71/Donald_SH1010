@@ -226,8 +226,6 @@ void DonaldSH1010Panel::buildTitle() {
     };
 
     // The memory: 8 banks of 8 patches and of 8 patterns
-    juce::StringArray slots;
-    for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) slots.add(DonaldSH1010Processor::slotName(i));
     label("PATCH", 46);
     fillPatchList();
     patchSlot_.onChange = [this] { processor_.selectPatch(patchSlot_.getSelectedId() - 1); };
@@ -240,7 +238,12 @@ void DonaldSH1010Panel::buildTitle() {
     put(patchMenu_, 56);
     x += 14;
     label("PATTERN", 60);
-    patternSlot_.addItemList(slots, 1);
+    // One bank to a column: in a single column the 64 slots are taller than the screen, the
+    // list scrolls, and a click near its ends scrolls it instead of choosing the slot.
+    for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) {
+        patternSlot_.addItem(DonaldSH1010Processor::slotName(i), i + 1);
+        if (i % 8 == 7) patternSlot_.getRootMenu()->addColumnBreak();
+    }
     patternSlot_.setSelectedId(processor_.currentPattern() + 1, juce::dontSendNotification);
     patternSlot_.onChange = [this] { processor_.selectPattern(patternSlot_.getSelectedId() - 1); };
     put(patternSlot_, 66);
@@ -479,7 +482,13 @@ void DonaldSH1010Panel::buildLayers() {
 void DonaldSH1010Panel::fillPatchList() {
     memoryRevision_ = processor_.memoryRevision();
     patchSlot_.clear(juce::dontSendNotification);
-    for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) patchSlot_.addItem(processor_.slotLabel(i), i + 1);
+    // Two banks to a column, so that the list fits on the screen and never scrolls: a scrolling
+    // list takes a click near its ends as a scroll and does not load the patch under the mouse.
+    for (int i = 0; i < DonaldSH1010Processor::kMemorySlots; ++i) {
+        if (i % 16 == 8) patchSlot_.addSeparator();
+        patchSlot_.addItem(processor_.slotLabel(i), i + 1);
+        if (i % 16 == 15) patchSlot_.getRootMenu()->addColumnBreak();
+    }
     patchSlot_.setSelectedId(processor_.currentPatch() + 1, juce::dontSendNotification);
 }
 
