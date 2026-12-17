@@ -147,6 +147,8 @@ struct Panel {
     // Beyond the SH-101: the voices are not alike, as the parts of an analogue instrument are not. Each has
     // its own tuning, cutoff, envelope times and pulse width a little off, and its pitch wanders slowly.
     float drift = 0.0f; // 0..1, nothing at the bottom
+    // Beyond the SH-101: the filter's four stages limit as their OTAs would when driven hard (see vcf.h).
+    float filterSaturation = 0.0f; // 0..1, linear at the bottom as in the measurements
 };
 
 // Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
@@ -968,6 +970,7 @@ class Synth {
         const float fmOct = panel.fmAmount * panel.fmAmount * cal::kFilterFmOctaves;
         const double maxHz = std::min(0.45 * fs_, 28000.0);
         const bool lfoGate = panel.gateTrig == Cpu::GateTrig::Lfo;
+        const float saturation = panel.filterSaturation > 0.0f ? cal::kVcfSaturation * std::min(panel.filterSaturation, 1.0f) : 0.0f;
         const float drift = std::clamp(panel.drift, 0.0f, 1.0f);
         float sum = 0.0f, side = 0.0f;
         for (auto& voice : voices_) {
@@ -1061,7 +1064,7 @@ class Synth {
                                   + std::max(0.0f, fmOct + to[static_cast<size_t>(ModDest::FilterFm)] * cal::kFilterFmOctaves) * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
                                              + (panel.fmNoise ? hiss : 0.0f));
             const double cutoffHz = std::clamp(static_cast<double>(cal::kVcfFreqZeroHz) * std::exp2(static_cast<double>(octaves)), 2.0, maxHz);
-            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_, panel.filterTwoPole, panel.filterType);
+            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_, panel.filterTwoPole, panel.filterType, saturation);
 
             // VCA
             voice.gateLevel += ((voice.gate ? 1.0f : 0.0f) - voice.gateLevel) * (voice.gate ? gateAttack_ : gateRelease_);

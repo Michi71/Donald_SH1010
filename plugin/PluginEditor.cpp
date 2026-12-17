@@ -404,6 +404,9 @@ void DonaldSH1010Panel::buildLayers() {
     place(slide(id::filterType, "TYPE", {"LOW", "BAND", "HIGH", "NOTCH"}), 84);
     place(toggle(id::filter12, "12 dB"), kButton);
     endSection();
+    beginSection("STAGES");
+    place(knob(id::vcfSaturation, "SATURATE"), kKnob + 10);
+    endSection();
     beginSection("HIGH PASS");
     place(fader(id::highPass, "FREQ"), kFader + 30);
     endSection();

@@ -20,9 +20,9 @@ switched off, that is what sounds. Around it: unison, up to eight voices and
 chord memory, MPE, voices that drift apart as analogue ones do; a second
 oscillator with hard sync and a ring modulator; a wave oscillator with four
 sets of computed waveforms; band pass, high pass and notch besides the low
-pass, 12 dB slope, filter FM; a second LFO, a third envelope and a
-modulation matrix of four rows; a step editor with slide, gate length,
-velocity, ratchet and chance per step; drive, doubling,
+pass, 12 dB slope, filter FM, saturating stages; a second LFO, a third
+envelope and a modulation matrix of four rows; a step editor with slide,
+gate length, velocity, ratchet and chance per step; drive, doubling,
 phaser or flanger, chorus and ensemble, delay and reverb; Scala tunings; 64
 patch and pattern slots with 60 factory patches; sequencer and arpeggio in
 poly mode with chords to a step; recording into the sequence that plays,
@@ -335,6 +335,14 @@ it is heard until it is switched in or turned up.
 - **Filter TYPE:** besides the low pass a band pass, a high pass and a notch,
   each with 12 dB per octave, taken from the same four stages, so that the
   resonance and its oscillation stay what they are.
+- **STAGES / SATURATE:** each of the filter's four stages bends as its
+  OTA would when driven hard, the stage's input through a tanh. A quiet
+  input passes clean; a loud one, or two sources at once, comes out rounded
+  and rough, more the louder it is, and the resonance takes on grit instead
+  of being only held at the ceiling. The stages bend at the level the input
+  had before the resonance raised it, so that the self-oscillation stays on
+  its pitch (0.6 % sharp at the top) and loses no more than 7 dB. At zero
+  the filter is the measured one.
 - **Ratchet and chance:** in the step editor each step has two more fields.
   A click on **x1** goes round 1, 2, 3, 4: the step sounds that often within
   its time. A click on **%** goes round 100, 75, 50, 25: in that many of a

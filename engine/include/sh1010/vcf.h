@@ -15,6 +15,18 @@
 // feedback up, the input is raised by the root of (1 + k), which gives back
 // half of the level, in decibels, that the pass band loses. Both follow
 // measurements of Softube's Model 82 (see calibration.h).
+//
+// Not in that model: each stage can saturate, its input and its output each
+// through a tanh (dy/dt = wc * (tanh(x) - tanh(y))). A hot input is rounded
+// off in every stage, so its overtones grow with its level, and the
+// resonance takes on grit rather than only being held at the ceiling. Taken
+// on the difference of the two, as an OTA strictly would, the saturation
+// would pull the self-oscillation far below the cutoff: with the feedback up
+// the first stages run at several times the output's level. The loop is
+// still solved without a delay: each tanh is replaced by its slope tanh(v)/v
+// at the value it had on the sample before, which leaves every stage linear
+// for the sample, and the four, now unlike each other, are solved together
+// as before. At no saturation all four are linear, as in the measurements.
 #pragma once
 
 #include <cmath>
@@ -29,29 +41,46 @@ enum class FilterType : uint8_t { LowPass, BandPass, HighPass, Notch };
 
 class Vcf {
   public:
-    void reset() { s_[0] = s_[1] = s_[2] = s_[3] = 0.0f; }
+    void reset() {
+        for (int i = 0; i < 4; ++i) s_[i] = x_[i] = y_[i] = 0.0f;
+    }
 
     // g = tan(pi * cutoff / sampleRate); k: feedback, oscillation from 4.
     // twoPole: the output is taken after the second stage, 12 dB per octave
     // (not in the SH-101); the feedback still comes from the fourth.
-    float process(float in, float g, float k, bool twoPole = false, FilterType type = FilterType::LowPass) {
-        const float G = g / (1.0f + g);
-        const float b = 1.0f - G;
-        const float G2 = G * G;
-        // The output of the cascade is G^4 * u + S for the input u.
-        const float S = b * (G2 * G * s_[0] + G2 * s_[1] + G * s_[2] + s_[3]);
-        const float G4 = G2 * G2;
-        const float x = in * std::sqrt(1.0f + k);
+    // saturation: how hard the stages' OTAs limit, as the inverse of the
+    // difference at which tanh begins to bend (0: not at all).
+    float process(float in, float g, float k, bool twoPole = false, FilterType type = FilterType::LowPass, float saturation = 0.0f) {
+        // Each stage gives a * u + b for its input u: y = (g * in * u + s) / (1 + g * out), where in and
+        // out are the slopes of the tanh at its input and its output (both 1 while it is linear).
+        float a[4], b[4];
+        const float raise = std::sqrt(1.0f + k); // what the input is raised by, below
+        if (saturation > 0.0f) saturation /= raise;  // the stages bend at the level the input had before that
+        for (int stage = 0; stage < 4; ++stage) {
+            const float in = saturation > 0.0f ? slope(x_[stage] * saturation) : 1.0f;
+            const float d = 1.0f / (1.0f + g);
+            a[stage] = g * in * d;
+            b[stage] = s_[stage] * d;
+        }
+        // The output of the cascade is A * u + S for the input u.
+        float A = 1.0f, S = 0.0f;
+        for (int stage = 0; stage < 4; ++stage) {
+            S = a[stage] * S + b[stage];
+            A *= a[stage];
+        }
+        const float x = in * raise;
         // The loop is solved as if it were linear; the feedback then takes
         // the limited value of the output that solution gives.
-        const float linear = (x - k * S) / (1.0f + k * G4);
-        float u = x - k * kCeiling * saturate((G4 * linear + S) / kCeiling);
+        const float linear = (x - k * S) / (1.0f + k * A);
+        float u = x - k * kCeiling * saturate((A * linear + S) / kCeiling);
         const float driven = u; // what goes into the first stage
         float first = 0.0f, second = 0.0f;
         for (int stage = 0; stage < 4; ++stage) {
-            const float v = (u - s_[stage]) * G;
-            u = v + s_[stage];
-            s_[stage] = u + v;
+            const float out = a[stage] * u + b[stage];
+            x_[stage] = u;
+            y_[stage] = out;
+            s_[stage] = 2.0f * out - s_[stage]; // the trapezoidal integrator's state
+            u = out;
             if (stage == 0) first = u;
             if (stage == 1) second = u;
         }
@@ -69,6 +98,15 @@ class Vcf {
     static constexpr float kCeiling = 1.0f;
 
   private:
+    // tanh(x) / x: the part of its current an OTA passes at the difference x.
+    // A Pade approximant to |x| = 3, where it meets 1 / |x|, which it follows
+    // beyond (tanh is all but 1 there).
+    static float slope(float x) {
+        const float x2 = x * x;
+        if (x2 >= 9.0f) return 1.0f / std::sqrt(x2);
+        return (27.0f + x2) / (27.0f + 9.0f * x2);
+    }
+
     // Straight up to about two thirds of the ceiling of 1, then a firm knee.
     static float saturate(float x) {
         const float x2 = x * x;
@@ -76,6 +114,8 @@ class Vcf {
     }
 
     float s_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float x_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // each stage's input ...
+    float y_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // ... and output, on the sample before
 };
 
 } // namespace sh1010

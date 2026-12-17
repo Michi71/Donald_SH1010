@@ -239,6 +239,11 @@ inline constexpr float kMpeBendSemis = 48.0f;
 inline constexpr float kGateAttackSec = 0.001f;
 inline constexpr float kGateReleaseSec = 0.004f;
 
+// The filter's SATURATION at its top: the inverse of the difference at which
+// a stage's OTA begins to bend. A saw alone at the top of its slider steps by
+// about 1.3 at each period; at this figure such a step is already slewed.
+inline constexpr float kVcfSaturation = 1.0f;
+
 // DRIFT at its top: how far the parts of one voice may stand from those of
 // the next (each voice keeps its own offsets, drawn once), and how far the
 // pitch of every voice wanders slowly about its place. The first voice is

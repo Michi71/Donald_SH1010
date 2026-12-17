@@ -1851,3 +1851,54 @@ TEST_CASE("drift spreads the cutoff and the envelope times of the voices", "[voi
     CHECK(spread(drifting.first) > 0.6); // the attack is faster on some voices (1.1 dB) ...
     CHECK(spread(drifting.second) > 0.6); // ... and the cutoff stands higher on some (1.5 dB)
 }
+
+// ---- Beyond the SH-101: the filter's stages saturate -------------------------------
+
+TEST_CASE("the filter's stages round off a hot input, more the hotter it is", "[filter][modern]") {
+    // A sine well inside the pass band, without resonance: its third harmonic against the fundamental.
+    const auto third = [](float amplitude, float saturation) {
+        Vcf vcf;
+        const float g = static_cast<float>(std::tan(3.141592653589793 * 4000.0 / 96000.0));
+        std::vector<float> out(96000);
+        for (size_t i = 0; i < out.size(); ++i)
+            out[i] = vcf.process(amplitude * static_cast<float>(std::sin(6.283185307179586 * 250.0 * static_cast<double>(i) / 96000.0)), g, 0.0f, false,
+                                 FilterType::LowPass, saturation);
+        const std::vector<float> settled(out.begin() + 48000, out.end());
+        // tone() counts at 48 kHz: at 96 kHz its frequencies are halved.
+        return 20.0 * std::log10(tone(settled, 375.0) / tone(settled, 125.0));
+    };
+    // (At 0.4 the output's limiter alone makes a trace of it: -54 dB.)
+    const double full = third(0.4f, cal::kVcfSaturation);
+    CHECK(full > third(0.4f, 0.0f) + 20.0);                       // -28 dB, the knob at the top
+    CHECK(third(0.06f, cal::kVcfSaturation) < full - 25.0);      // quiet, it stays clean
+    CHECK(third(0.4f, 0.5f * cal::kVcfSaturation) < full - 5.0); // half way, half as rough (-38 dB)
+}
+
+TEST_CASE("saturated, the filter still sings at its cutoff and stays within bounds", "[voice][modern]") {
+    const auto sing = [](float saturation) {
+        auto synth = plainSynth();
+        synth.panel.sawLevel = 0.0f;
+        synth.panel.resonance = 1.0f;
+        synth.panel.cutoff = 0.6f;
+        synth.panel.filterSaturation = saturation;
+        synth.noteOn(cal::kLowestC);
+        render(synth, 2.0);
+        return render(synth, 1.0);
+    };
+    const auto linear = sing(0.0f), saturated = sing(1.0f);
+    CHECK(frequency(saturated) == Approx(frequency(linear)).epsilon(0.01)); // 0.6 % sharp
+    CHECK(rms(saturated) > 0.35f * rms(linear));                               // 7 dB lower at the top
+    CHECK(rms(sing(0.5f)) > 0.6f * rms(linear));
+
+    // Everything into it at once: hot, but bounded.
+    auto synth = plainSynth();
+    synth.panel.pulseLevel = synth.panel.subLevel = synth.panel.noiseLevel = 1.0f;
+    synth.panel.resonance = 1.0f;
+    synth.panel.cutoff = 0.5f;
+    synth.panel.filterSaturation = 1.0f;
+    synth.panel.volume = 1.0f;
+    synth.noteOn(45);
+    const auto loud = render(synth, 2.0);
+    CHECK(peak(loud) < 3.0f);
+    CHECK(rms(loud) > 0.05f);
+}
