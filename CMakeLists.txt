@@ -100,6 +100,18 @@ if(SH1010_SKIN)
   set_target_properties(DonaldSH1010Skin PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 endif()
 
+# ODDSound's MTS-ESP client (0BSD-style licence): the tuning of a master plug-in, or of MTS SysEx. Its code is
+# not ours, so it is built on its own and without our warnings.
+add_library(MtsEspClient STATIC "${CMAKE_CURRENT_SOURCE_DIR}/modules/MTS-ESP/Client/libMTSClient.cpp")
+target_include_directories(MtsEspClient SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/modules/MTS-ESP/Client")
+set_target_properties(MtsEspClient PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+if(MSVC)
+  target_compile_options(MtsEspClient PRIVATE /w)
+else()
+  target_compile_options(MtsEspClient PRIVATE -w)
+endif()
+target_link_libraries(MtsEspClient PUBLIC ${CMAKE_DL_LIBS})
+
 add_library(SharedCode INTERFACE)
 target_compile_features(SharedCode INTERFACE cxx_std_20)
 if(MSVC)
@@ -126,6 +138,7 @@ target_link_libraries(SharedCode
     INTERFACE
     sh1010::engine
     clap_juce_extensions
+    MtsEspClient
     DonaldSH1010Fonts
     juce_audio_utils
     juce_audio_processors

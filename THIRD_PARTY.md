@@ -33,5 +33,6 @@ for this instrument; none is taken from another instrument's sound bank.
 | clap-juce-extensions | MIT | yes (CLAP wrapper) |
 | CLAP SDK (via clap-juce-extensions) | MIT | yes |
 | Steinberg VST3 SDK (via JUCE) | MIT | yes |
+| ODDSound MTS-ESP client (`modules/MTS-ESP`, `Client/` only) | 0BSD (Copyright 2021 ODDSound Ltd.) | yes (microtuning) |
 | Pamplejuce cmake helpers (sudara/cmake-includes) | MIT | no |
 | Catch2 (tests only) | BSL-1.0 | no |

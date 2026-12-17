@@ -10,4 +10,5 @@ The panel's pictures were made for this project with an image model. The
 plugin ships no samples; its wave tables are computed, its patches its own.
 
 Built with JUCE (AGPL-3.0), clap-juce-extensions and the CLAP SDK (MIT), the
-VST3 SDK (MIT), the Pamplejuce CMake helpers (MIT) and Catch2 (BSL-1.0, tests).
+VST3 SDK (MIT), ODDSound's MTS-ESP client (0BSD), the Pamplejuce CMake helpers
+(MIT) and Catch2 (BSL-1.0, tests).

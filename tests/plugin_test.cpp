@@ -2226,3 +2226,47 @@ TEST_CASE("a patch has a category, which the memory, the state and the patch fil
     REQUIRE(q.loadPatchFileText(text.replace(" category=\"Lead\"", ""), 41)); // from before: by the name
     CHECK(q.patchCategory(41) == "Bass");
 }
+
+TEST_CASE("MTS SysEx tunes the keys, until a scale file is loaded or cleared", "[plugin][tuning]") {
+    // How many times the output rises through zero in a second of a key held: its pitch, as the same patch plays it.
+    const auto rises = [](DonaldSH1010Processor& p, int key, const juce::MidiBuffer& before) {
+        p.prepareToPlay(48000.0, 512);
+        juce::AudioBuffer<float> buffer(2, 512);
+        juce::MidiBuffer midi = before;
+        midi.addEvent(juce::MidiMessage::noteOn(1, key, 0.8f), 1);
+        int count = 0;
+        float last = 0.0f;
+        for (int block = 0; block < 110; ++block) {
+            buffer.clear();
+            p.processBlock(buffer, midi);
+            midi.clear();
+            if (block < 16) continue; // the attack
+            for (int i = 0; i < 512; ++i) {
+                const float now = buffer.getSample(0, i);
+                if (last <= 0.0f && now > 0.0f) ++count;
+                last = now;
+            }
+        }
+        midi.addEvent(juce::MidiMessage::noteOff(1, key), 0);
+        p.processBlock(buffer, midi);
+        return count;
+    };
+    // Single note tuning change, in real time: key 69 to the pitch of 70.
+    const juce::uint8 retune[] = {0xf0, 0x7f, 0x7f, 0x08, 0x02, 0x00, 0x01, 69, 70, 0x00, 0x00, 0xf7};
+    juce::MidiBuffer sysEx;
+    sysEx.addEvent(juce::MidiMessage(retune, static_cast<int>(sizeof(retune))), 0);
+
+    DonaldSH1010Processor plain, tuned;
+    const int a = rises(plain, 69, {}), bFlat = rises(plain, 70, {});
+    REQUIRE(bFlat > a);
+    CHECK_FALSE(tuned.mtsConnected()); // no master in the tests
+    const int retuned = rises(tuned, 69, sysEx);
+    CHECK(std::abs(retuned - bFlat) <= bFlat / 200);
+    CHECK(tuned.mtsSysExTuning());
+    CHECK(tuned.tuningLabel() == "MTS SYSEX");
+    CHECK(rises(tuned, 72, {}) == rises(plain, 72, {})); // the other keys stay
+    // Equal temperament chosen: the SysEx tuning is gone.
+    tuned.clearTuning();
+    CHECK(std::abs(rises(tuned, 69, {}) - a) <= a / 200);
+    CHECK(tuned.tuningLabel() == "EQUAL");
+}

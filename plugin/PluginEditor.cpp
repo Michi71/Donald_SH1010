@@ -549,7 +549,11 @@ void DonaldSH1010Panel::showLayer(int index) {
 void DonaldSH1010Panel::chooseTuning() {
     juce::PopupMenu menu;
     menu.addItem(1, "Load a scale (.scl) ...");
-    menu.addItem(2, "Equal temperament", true, processor_.tuningName().isEmpty());
+    menu.addItem(2, "Equal temperament", true, processor_.tuningName().isEmpty() && !processor_.mtsSysExTuning());
+    if (processor_.mtsConnected()) {
+        menu.addSeparator();
+        menu.addItem(3, "Tuned by MTS-ESP: " + processor_.mtsScaleName(), false, true);
+    }
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(loadTuning_), [this](int choice) {
         if (choice == 2) processor_.clearTuning();
         if (choice != 1) return;
@@ -746,8 +750,8 @@ class AboutPanel final : public juce::Component {
                                                          "endorsed by Roland Corporation.")),
                   146, 34);
         heading(g, "CREDITS", 192);
-        paragraph(g, "Built with JUCE (AGPLv3), clap-juce-extensions and the CLAP SDK (MIT), the VST3 SDK (MIT) and "
-                     "the Pamplejuce CMake helpers (MIT).",
+        paragraph(g, "Built with JUCE (AGPLv3), the CLAP and VST3 SDKs, clap-juce-extensions, Pamplejuce (MIT) "
+                     "and ODDSound's MTS-ESP client (0BSD).",
                   210, 34);
         paragraph(g, "Fonts: Roboto Condensed by Google (Apache License 2.0), Roboto Mono by The Roboto Mono Project "
                      "Authors (SIL Open Font License 1.1).",
@@ -840,9 +844,12 @@ void DonaldSH1010Panel::timerCallback() {
             repaint(0, 0, 280, 44);
         }
     }
-    if (const auto tuning = processor_.tuningName(); tuning != tuningShown_ || loadTuning_.getButtonText() == "TUNING") {
+    if (const auto tuning = processor_.tuningLabel(); tuning != tuningShown_ || loadTuning_.getButtonText() == "TUNING") {
         tuningShown_ = tuning;
-        loadTuning_.setButtonText("TUNING: " + (tuning.isEmpty() ? juce::String("EQUAL") : tuning.toUpperCase()));
+        loadTuning_.setButtonText("TUNING: " + tuning.toUpperCase());
+        loadTuning_.setTooltip(processor_.mtsConnected()
+                                   ? "Tuned by the MTS-ESP master in the host (" + tuning + "); a scale file comes into use again without it"
+                                   : "Microtuning: load a scale file of the Scala format (.scl), or return to equal temperament. An MTS-ESP master in the host, or MTS SysEx, tunes it as well");
     }
     if (processor_.memoryRevision() != memoryRevision_) fillPatchList();
     // A program change or the host may have moved the memory's selection.

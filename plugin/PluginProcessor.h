@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #pragma once
 
+#include <libMTSClient.h>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -30,6 +32,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     ~DonaldSH1010Processor() override {
         stopTimer();
         setModulationSink(nullptr);
+        if (mts_ != nullptr) MTS_DeregisterClient(mts_);
     }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
@@ -124,6 +127,13 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     bool loadTuning(const juce::String& scalaText, const juce::String& name);
     void clearTuning(); // back to equal temperament
     juce::String tuningName() const; // empty: equal temperament
+    // MTS-ESP: a master plug-in in the host tunes every client, this one too, and comes before the scale file.
+    // Without one, MTS SysEx that comes in over MIDI tunes it, until a scale file is loaded or cleared.
+    bool mtsConnected() const;   // a master is there
+    juce::String mtsScaleName() const; // the master's scale; empty without one
+    bool mtsSysExTuning() const;       // without a master: SysEx tunes now
+    // What the TUNING button shows: "EQUAL", the scale file's name, "MTS-ESP: <scale>" or "MTS SYSEX".
+    juce::String tuningLabel() const;
 
     // ---- For the panel's lamps -------------------------------------------
     bool gateLamp() const noexcept { return gate_.load(std::memory_order_relaxed); }
@@ -238,6 +248,14 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     juce::String tuningText_, tuningName_; // message thread, guarded by memoryLock_
     std::array<float, 128> pendingTuning_{};
     int tuningPending_ = 0; // 1: set, 2: clear; guarded by sequenceLock_
+    // The tuning on the audio thread: the scale file's table, and the one MTS-ESP gives while it tunes.
+    MTSClient* mts_ = nullptr;
+    std::array<float, 128> scaleTuning_{}, mtsTuning_{};
+    bool scaleTuned_ = false;
+    int tuningSource_ = 0;                    // 0: equal temperament, 1: the scale file, 2: MTS-ESP
+    std::atomic<bool> mtsSysEx_{false};       // SysEx has tuned since the scale file was last loaded or cleared
+    bool mtsTuning() const;                   // whether MTS-ESP tunes now
+    void updateTuning();                      // at the start of a block
     sh1010plug::PanelReader reader_;
 
     juce::SpinLock sequenceLock_;

@@ -57,6 +57,7 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "DonaldSH1010", sh1010plug::createLayout()), reader_(apvts) {
     setModulationSink(this);
+    mts_ = MTS_RegisterClient();
     synth_.prepare(44100.0);
     doubling_.prepare(44100.0);
     chorus_.prepare(44100.0);
@@ -343,6 +344,7 @@ bool DonaldSH1010Processor::loadTuning(const juce::String& scalaText, const juce
     const juce::SpinLock::ScopedLockType lock(sequenceLock_);
     pendingTuning_ = offsets;
     tuningPending_ = 1;
+    mtsSysEx_.store(false);
     return true;
 }
 
@@ -354,6 +356,53 @@ void DonaldSH1010Processor::clearTuning() {
     }
     const juce::SpinLock::ScopedLockType lock(sequenceLock_);
     tuningPending_ = 2;
+    mtsSysEx_.store(false);
+}
+
+bool DonaldSH1010Processor::mtsConnected() const { return mts_ != nullptr && MTS_HasMaster(mts_); }
+
+juce::String DonaldSH1010Processor::mtsScaleName() const {
+    if (!mtsConnected()) return {};
+    const char* name = MTS_GetScaleName(mts_);
+    return name != nullptr ? juce::String(juce::CharPointer_UTF8(name)) : juce::String();
+}
+
+bool DonaldSH1010Processor::mtsSysExTuning() const {
+    return mts_ != nullptr && !MTS_HasMaster(mts_) && mtsSysEx_.load(std::memory_order_relaxed) && MTS_HasReceivedMTSSysEx(mts_);
+}
+
+juce::String DonaldSH1010Processor::tuningLabel() const {
+    if (mtsConnected()) {
+        const auto scale = mtsScaleName();
+        return scale.isEmpty() ? juce::String("MTS-ESP") : "MTS-ESP: " + scale;
+    }
+    if (mtsSysExTuning()) return "MTS SYSEX";
+    const auto name = tuningName();
+    return name.isEmpty() ? juce::String("EQUAL") : name;
+}
+
+bool DonaldSH1010Processor::mtsTuning() const {
+    return mts_ != nullptr && (MTS_HasMaster(mts_) || (mtsSysEx_.load(std::memory_order_relaxed) && MTS_HasReceivedMTSSysEx(mts_)));
+}
+
+void DonaldSH1010Processor::updateTuning() {
+    if (mtsTuning()) {
+        // The master may change its tuning at any time: read it anew each block (128 look-ups), and hand it on
+        // when it differs.
+        std::array<float, 128> table;
+        for (int key = 0; key < 128; ++key) table[static_cast<size_t>(key)] = static_cast<float>(MTS_RetuningInSemitones(mts_, static_cast<char>(key), -1));
+        if (tuningSource_ != 2 || table != mtsTuning_) {
+            mtsTuning_ = table;
+            synth_.setTuning(mtsTuning_.data());
+            tuningSource_ = 2;
+        }
+        return;
+    }
+    const int source = scaleTuned_ ? 1 : 0;
+    if (source != tuningSource_) {
+        synth_.setTuning(scaleTuned_ ? scaleTuning_.data() : nullptr);
+        tuningSource_ = source;
+    }
 }
 
 juce::String DonaldSH1010Processor::tuningName() const {
@@ -565,6 +614,17 @@ void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
     const bool ofNote = reader_.mpe() && channel > 0;
     // A learned controller moves its parameter and keeps its own meaning (the modulation wheel stays one).
     if (message.isController() && !ofNote) midiLearn_.controller(message.getControllerNumber(), message.getControllerValue());
+    if (message.isSysEx()) { // MTS SysEx: a tuning sent over MIDI
+        if (mts_ != nullptr) {
+            MTS_ParseMIDIDataU(mts_, message.getRawData(), message.getRawDataSize());
+            if (MTS_HasReceivedMTSSysEx(mts_)) mtsSysEx_.store(true, std::memory_order_relaxed);
+            updateTuning(); // the notes that follow in this block are tuned already
+        }
+        return;
+    }
+    // A key the master leaves out of its scale sounds not at all.
+    if (message.isNoteOn() && mts_ != nullptr && MTS_HasMaster(mts_) && MTS_ShouldFilterNote(mts_, static_cast<char>(message.getNoteNumber()), static_cast<signed char>(channel)))
+        return;
     if (message.isNoteOn()) {
         if (synth_.cpu().keyTransposeButton()) releaseKeyTranspose_.store(true, std::memory_order_relaxed); // this key sets the transposition
         synth_.noteOn(message.getNoteNumber(), message.getFloatVelocity(), juce::jmax(0, channel));
@@ -642,10 +702,13 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
             sequenceMirror_.keyShift = synth_.cpu().keyShift();
         }
         if (lock.isLocked() && tuningPending_ != 0) {
-            synth_.setTuning(tuningPending_ == 1 ? pendingTuning_.data() : nullptr);
+            scaleTuned_ = tuningPending_ == 1;
+            if (scaleTuned_) scaleTuning_ = pendingTuning_;
+            tuningSource_ = -1; // hand it on anew
             tuningPending_ = 0;
         }
     }
+    updateTuning();
 
     reader_.read(synth_.panel);
     synth_.setHighQuality(highQuality());

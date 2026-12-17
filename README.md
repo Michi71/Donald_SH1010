@@ -91,7 +91,7 @@ that is meant is taken in by rendering the references anew:
 | `assets/skin/` | the panel's pictures |
 | `assets/icon/` | the icon (PNG and SVG, drawn by `tools/icon/make_icon.py`) |
 | `docs/` | the picture of the panel |
-| `JUCE/`, `cmake/`, `modules/clap-juce-extensions/` | submodules: JUCE, the Pamplejuce cmake helpers, the CLAP wrapper |
+| `JUCE/`, `cmake/`, `modules/clap-juce-extensions/`, `modules/MTS-ESP/` | submodules: JUCE, the Pamplejuce cmake helpers, the CLAP wrapper, ODDSound's MTS-ESP client |
 
 ## What is modelled
 
@@ -421,8 +421,14 @@ it is heard until it is switched in or turned up.
   can end with it.
 - **TUNING** in the title bar loads a scale file of the Scala format
   (`.scl`). Middle C is the scale's first degree and keeps its pitch;
-  keyboard mappings (`.kbm`) and MTS are not read. The scale is kept with
-  the state.
+  keyboard mappings (`.kbm`) are not read. The scale is kept with the
+  state. **MTS-ESP:** an MTS-ESP master in the host (MTS-ESP Mini, for
+  one) tunes the instrument as it tunes every other client, and comes before
+  the scale file, which is in use again once the master is gone; keys the
+  master leaves out do not sound. Without a master, MIDI Tuning Standard
+  SysEx that comes in tunes it, until a scale file is loaded or equal
+  temperament chosen. The button shows where the tuning comes from; MASTER
+  TUNE still moves it all.
 
 All figures of these additions are chosen (see `calibration.h` and
 `effects.h`).
