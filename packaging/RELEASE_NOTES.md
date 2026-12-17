@@ -1,8 +1,65 @@
-# Donald SH1010 0.4.3
+# Donald SH1010 0.5.0
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## New in 0.5.0
+
+### Sound
+- **DRIFT** (VOICE layer): each voice gets its own small offsets of tuning,
+  cutoff, envelope times and pulse width, and its pitch wanders slowly, as
+  the voices of an analogue polysynth do. At nothing they are alike, as
+  before.
+- **SATURATE** (FILTER layer): the four stages of the filter bend at a hot
+  input, as the instrument's transconductance amplifiers do. The filter
+  growls with a loud mixer and high resonance; it still oscillates, within
+  ten cents of its pitch.
+- **FM** and **FM ENV** (VCO 2 / WAVE layer): the second oscillator moves
+  the first one's frequency (linear FM), by its knob and by the envelope,
+  for bells, metal and struck sounds.
+- **Delay:** TAPE wavers its time (wow and flutter) and saturates and
+  narrows the repeats as an echo machine does; PING PONG sends each repeat
+  to the other side.
+- **Reverb:** the lengths of its lines waver a little, so that the tail no
+  longer rings on fixed tones; PRE-DELAY holds it back up to 200 ms.
+- **QUALITY / OVERSAMPLING:** HQ runs the voices at four times the rate at
+  44.1 and 48 kHz, so that what the saturating filter, the drive, hard sync
+  and filter FM make above the audible band folds back far less. HQ
+  OFFLINE, the default, uses it while the host renders a mixdown only.
+
+### Playing and the host
+- **CLAP:** thirteen parameters can be modulated by the host for each note
+  alone (Bitwig Studio's modulators, for one), as a whole or per note; the
+  plug-in tells the host when a note has rung out.
+- **MTS-ESP:** an MTS-ESP master in the host tunes the instrument, before
+  the scale file; without one, MIDI Tuning Standard SysEx does.
+- **UNDO** and **REDO** in the title bar (and Cmd/Ctrl+Z,
+  Cmd/Ctrl+Shift+Z) go through the changes of the sound; **A** and **B**
+  compare two versions of a patch.
+- **Categories:** each patch may be Bass, Lead, Pad, Keys, Pluck, Brass,
+  Bells, Sequence or Effect; the factory patches have theirs, and MENU lists
+  the patches by category.
+
+### Under the hood
+- The voices' filters run side by side as vector code: eight voices take
+  about 30 % less of the processor than in 0.4.3.
+- Every factory patch is rendered in the tests and compared with a kept
+  spectrum, so that no change of the sound slips through unnoticed.
+
+### Compatibility
+- Sessions and patch files of earlier versions open as they were, and the
+  new controls start where they leave the sound unchanged, but for two
+  things: a reverb's tail sounds a little different with its wavering
+  lines, and a mixdown the host renders uses HQ (QUALITY: HQ OFFLINE).
+  Patch files now keep the category, and older ones get it from a factory
+  patch's name.
+- Cathedral and Notch Phase Pad are mixed a little lower, so that a hard
+  chord of four still needs no limiter. Patches already in a project keep
+  their values until the factory patches are restored.
+- The EFFECTS layer has DRIVE and DOUBLING in one section, and its knobs are
+  a little narrower; the TUNING button is narrower to make room for UNDO,
+  REDO, A and B.
 
 ## Fixed in 0.4.3
 - **Distortion in poly mode:** the voices of poly and chord mode were simply

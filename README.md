@@ -13,7 +13,7 @@ Donald SH1010 is an independent project. It is not affiliated with or
 endorsed by Roland Corporation; "SH-101" is mentioned only to describe the
 inspiration. "Donald SH1010" is a working title.
 
-**Version 0.4.3** – the core is the monosynth: one VCO with a sub oscillator
+**Version 0.5.0** – the core is the monosynth: one VCO with a sub oscillator
 and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
 as the clock, an arpeggio and a 100-step sequencer. With everything else
 switched off, that is what sounds. Around it: unison, up to eight voices and
@@ -34,14 +34,14 @@ does.
 
 ## Download
 
-[**Donald SH1010 0.4.3**](https://github.com/Michi71/Donald_SH1010/releases/tag/v0.4.3)
+[**Donald SH1010 0.5.0**](https://github.com/Michi71/Donald_SH1010/releases/tag/v0.5.0)
 – [latest release](https://github.com/Michi71/Donald_SH1010/releases/latest)
 
 | Platform | File | Formats |
 |---|---|---|
-| macOS (Apple silicon + Intel) | [DonaldSH1010-0.4.3-macOS.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.4.3/DonaldSH1010-0.4.3-macOS.zip) | VST3, AU, CLAP, Standalone |
-| Windows | [DonaldSH1010-0.4.3-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.4.3/DonaldSH1010-0.4.3-Windows.zip) | VST3, CLAP |
-| Linux | [DonaldSH1010-0.4.3-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.4.3/DonaldSH1010-0.4.3-Linux.zip) | VST3, CLAP, Standalone |
+| macOS (Apple silicon + Intel) | [DonaldSH1010-0.5.0-macOS.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.0/DonaldSH1010-0.5.0-macOS.zip) | VST3, AU, CLAP, Standalone |
+| Windows | [DonaldSH1010-0.5.0-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.0/DonaldSH1010-0.5.0-Windows.zip) | VST3, CLAP |
+| Linux | [DonaldSH1010-0.5.0-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.0/DonaldSH1010-0.5.0-Linux.zip) | VST3, CLAP, Standalone |
 
 Copy the plugin into your plug-in folder (macOS: `~/Library/Audio/Plug-Ins/VST3`,
 `Components` for AU, `CLAP`; Windows: `C:\Program Files\Common Files\VST3` and `CLAP`;
@@ -55,7 +55,7 @@ Check a download against `SHA256SUMS.txt` from the release, or verify where it
 was built:
 
 ```bash
-gh attestation verify DonaldSH1010-0.4.3-macOS.zip -R Michi71/Donald_SH1010
+gh attestation verify DonaldSH1010-0.5.0-macOS.zip -R Michi71/Donald_SH1010
 ```
 
 ## Building
