@@ -194,9 +194,8 @@ instrument described above.
   file into the selected slot, or copy the panel into the other version of
   A/B.
 - **UNDO** and **REDO** (also Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z) go back and
-  forth through the changes of the sound: a turn of a knob is one step, once
-  the panel has rested from it for less than half a second, and so is a
-  patch selected. The last 100 steps are kept while the plug-in is open.
+  forth through the changes of the sound: a turn of a knob becomes one step
+  once the panel has rested for 0.4 s, and so does a patch selected. The last 100 steps are kept while the plug-in is open.
 - **A** and **B:** two versions of the patch to compare. Choosing the other
   one keeps the panel in the one it leaves; at first it is a copy. Selecting
   a patch begins anew with A.
