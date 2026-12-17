@@ -15,6 +15,7 @@
 
 #include <sh1010/doubling.h>
 #include <sh1010/effects.h>
+#include <sh1010/fastmath.h>
 #include <sh1010/scala.h>
 
 #include <clocale>
@@ -2128,4 +2129,44 @@ TEST_CASE("the reverb's pre-delay holds it back", "[voice][modern]") {
     CHECK(wetBetween(0.0f, 0.04, 0.09) > 1.0e-3f);
     CHECK(wetBetween(0.5f, 0.0, 0.099) == 0.0f); // 100 ms of nothing
     CHECK(wetBetween(0.5f, 0.14, 0.19) > 1.0e-3f);
+}
+
+TEST_CASE("the filters' exp2 and tan are as exact as a float", "[voice]") {
+    double worstExp = 0.0, worstTan = 0.0;
+    for (double x = -40.0; x <= 40.0; x += 0.000731)
+        worstExp = std::max(worstExp, std::abs(static_cast<double>(fastExp2f(static_cast<float>(x))) / std::exp2(static_cast<double>(static_cast<float>(x))) - 1.0));
+    for (double x = 1.0e-6; x <= 1.45; x += 0.0000137)
+        worstTan = std::max(worstTan, std::abs(static_cast<double>(fastTanf(static_cast<float>(x))) / std::tan(static_cast<double>(static_cast<float>(x))) - 1.0));
+    CHECK(worstExp < 1.0e-6); // a few steps of a float
+    CHECK(worstTan < 1.0e-6);
+}
+
+TEST_CASE("the voices' filters side by side are the filter, sample for sample", "[voice]") {
+    constexpr size_t N = 8;
+    for (const auto type : {FilterType::LowPass, FilterType::BandPass, FilterType::HighPass, FilterType::Notch})
+        for (const bool twoPole : {false, true}) {
+            INFO("type " << static_cast<int>(type) << ", two pole " << twoPole);
+            std::array<Vcf, N> single;
+            VcfBank<N> bank;
+            VcfBank<N>::Lanes in, g, k, saturation, active, out;
+            float worst = 0.0f;
+            for (int n = 0; n < 20000; ++n) {
+                for (size_t l = 0; l < N; ++l) {
+                    // Each lane its own saw, cutoff, resonance (up to oscillation) and saturation; lane 7 rests a while.
+                    const float phase = std::fmod(static_cast<float>(n) * (0.003f + 0.001f * static_cast<float>(l)), 1.0f);
+                    in[l] = 0.8f * (2.0f * phase - 1.0f);
+                    g[l] = 0.02f + 0.05f * static_cast<float>(l);
+                    k[l] = 0.6f * static_cast<float>(l);
+                    saturation[l] = l % 2 == 0 ? 0.0f : 1.0f;
+                    active[l] = (l == 7 && n >= 5000 && n < 10000) ? 0.0f : 1.0f;
+                }
+                bank.process(in, g, k, saturation, active, twoPole, type, out);
+                for (size_t l = 0; l < N; ++l) {
+                    if (active[l] == 0.0f) continue; // the single filter of a voice at rest is not called
+                    const float expected = single[l].process(in[l], g[l], k[l], twoPole, type, saturation[l]);
+                    worst = std::max(worst, std::abs(out[l] - expected));
+                }
+            }
+            CHECK(worst < 1.0e-4f);
+        }
 }

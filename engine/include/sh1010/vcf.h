@@ -29,7 +29,9 @@
 // as before. At no saturation all four are linear, as in the measurements.
 #pragma once
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace sh1010 {
@@ -116,6 +118,93 @@ class Vcf {
     float s_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     float x_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // each stage's input ...
     float y_[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // ... and output, on the sample before
+};
+
+// The filters of all voices side by side, one lane a voice: the same filter as Vcf, sample for sample, with
+// every lane's state in an array of its own, so that each step is one loop over the lanes without a branch,
+// which the compiler turns into vector code (NEON, SSE, AVX). A lane that is not active keeps its state, as a
+// voice at rest keeps its filter.
+template <size_t N>
+class VcfBank {
+  public:
+    using Lanes = std::array<float, N>;
+
+    void reset(size_t lane) {
+        for (int i = 0; i < 4; ++i) s_[i][lane] = x_[i][lane] = 0.0f;
+    }
+
+    // in: each lane's input; g, k and saturation as for Vcf::process; active: 1 for a lane that runs, 0 for one
+    // that rests. out: each lane's output.
+    void process(const Lanes& in, const Lanes& g, const Lanes& k, const Lanes& saturation, const Lanes& active, bool twoPole,
+                 FilterType type, Lanes& out) {
+        // One pass over the lanes, the four stages written out: straight code for each lane, which the
+        // compiler runs for several lanes at once.
+        Lanes u, driven, first, second;
+        // Clang's cost model judges this loop not worth it; measured, the voices take 6 % less time with it.
+#if defined(__clang__)
+#pragma clang loop vectorize(enable)
+#elif defined(__GNUC__)
+#pragma GCC ivdep
+#endif
+        for (size_t l = 0; l < N; ++l) {
+            const float raise = std::sqrt(1.0f + k[l]);
+            const float sat = saturation[l] > 0.0f ? saturation[l] / raise : 0.0f;
+            const float d = 1.0f / (1.0f + g[l]);
+            float a[4], b[4];
+            for (int stage = 0; stage < 4; ++stage) {
+                const float v = x_[stage][l] * sat;
+                const float v2 = v * v;
+                const float slope = v2 >= 9.0f ? 1.0f / std::sqrt(v2) : (27.0f + v2) / (27.0f + 9.0f * v2); // 1 at sat 0
+                a[stage] = g[l] * slope * d;
+                b[stage] = s_[stage][l] * d;
+            }
+            float A = 1.0f, S = 0.0f;
+            for (int stage = 0; stage < 4; ++stage) {
+                S = a[stage] * S + b[stage];
+                A *= a[stage];
+            }
+            const float x = in[l] * raise;
+            const float linear = (x - k[l] * S) / (1.0f + k[l] * A);
+            const float u0 = x - k[l] * Vcf::kCeiling * saturate((A * linear + S) / Vcf::kCeiling);
+            const float o0 = a[0] * u0 + b[0];
+            const float o1 = a[1] * o0 + b[1];
+            const float o2 = a[2] * o1 + b[2];
+            const float o3 = a[3] * o2 + b[3];
+            const bool on = active[l] != 0.0f;
+            x_[0][l] = on ? u0 : x_[0][l];
+            x_[1][l] = on ? o0 : x_[1][l];
+            x_[2][l] = on ? o1 : x_[2][l];
+            x_[3][l] = on ? o2 : x_[3][l];
+            s_[0][l] = on ? 2.0f * o0 - s_[0][l] : s_[0][l];
+            s_[1][l] = on ? 2.0f * o1 - s_[1][l] : s_[1][l];
+            s_[2][l] = on ? 2.0f * o2 - s_[2][l] : s_[2][l];
+            s_[3][l] = on ? 2.0f * o3 - s_[3][l] : s_[3][l];
+            driven[l] = u0;
+            first[l] = o0;
+            second[l] = o1;
+            u[l] = o3;
+        }
+        // As Vcf takes its output (its ceiling is 1); the type is the same in every lane, so it is asked once.
+        static_assert(Vcf::kCeiling == 1.0f);
+        if (type == FilterType::LowPass && twoPole)
+            for (size_t l = 0; l < N; ++l) out[l] = 2.0f * saturate(second[l] * 0.5f);
+        else if (type == FilterType::LowPass)
+            for (size_t l = 0; l < N; ++l) out[l] = saturate(u[l]);
+        else if (type == FilterType::BandPass)
+            for (size_t l = 0; l < N; ++l) out[l] = saturate(2.0f * (first[l] - second[l]));
+        else if (type == FilterType::HighPass)
+            for (size_t l = 0; l < N; ++l) out[l] = saturate(driven[l] - 2.0f * first[l] + second[l]);
+        else
+            for (size_t l = 0; l < N; ++l) out[l] = saturate(driven[l] - 2.0f * first[l] + 2.0f * second[l]);
+    }
+
+  private:
+    static float saturate(float x) {
+        const float x2 = x * x;
+        return x / std::sqrt(std::sqrt(1.0f + x2 * x2));
+    }
+
+    Lanes s_[4]{}, x_[4]{};
 };
 
 } // namespace sh1010

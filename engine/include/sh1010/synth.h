@@ -21,6 +21,7 @@
 #include "calibration.h"
 #include "cpu.h"
 #include "envelope.h"
+#include "fastmath.h"
 #include "vcf.h"
 #include "vco.h"
 #include "wavetable.h"
@@ -281,6 +282,7 @@ class Synth {
         cpu_.reset();
         for (size_t i = 0; i < voices_.size(); ++i) {
             voices_[i] = Voice{};
+            vcfs_.reset(i);
             seedSpread(voices_[i], i);
         }
         decimator_.reset();
@@ -501,7 +503,6 @@ class Synth {
     // One VCO, VCF, VCA and envelope. The SH-101 is the first of them.
     struct Voice {
         Vco vco;
-        Vcf vcf;
         Envelope env;
         Envelope env2; // the filter's own, when it is switched in
         Vco2 vco2;
@@ -1099,8 +1100,11 @@ class Synth {
         const bool lfoGate = panel.gateTrig == Cpu::GateTrig::Lfo;
         const float saturation = panel.filterSaturation > 0.0f ? cal::kVcfSaturation * std::min(panel.filterSaturation, 1.0f) : 0.0f;
         const float drift = std::clamp(panel.drift, 0.0f, 1.0f);
-        float sum = 0.0f, side = 0.0f;
-        for (auto& voice : voices_) {
+        // What each voice gives its filter, which all voices then run side by side (VcfBank): a voice at rest
+        // gives nothing and keeps its filter as it is.
+        Lanes laneIn{}, laneOctaves{}, laneK{}, laneSaturation{}, laneGain{}, lanePan{}, laneActive{};
+        for (size_t v = 0; v < voices_.size(); ++v) {
+            auto& voice = voices_[v];
             // Keyboard CV and portamento (in double: a slow glide moves by
             // less than a float can resolve). It runs on while a voice rests.
             if (voice.glide && glide_ < 1.0)
@@ -1213,17 +1217,35 @@ class Synth {
                                   + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves + to[static_cast<size_t>(ModDest::Cutoff)] * kMatrixOctaves
                                   + std::max(0.0f, fmOct + to[static_cast<size_t>(ModDest::FilterFm)] * cal::kFilterFmOctaves) * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
                                              + (panel.fmNoise ? hiss : 0.0f));
-            const double cutoffHz = std::clamp(static_cast<double>(cal::kVcfFreqZeroHz) * std::exp2(static_cast<double>(octaves)), 2.0, maxHz);
-            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), std::max(0.0f, resonance_ + nm[1]), panel.filterTwoPole,
-                                                     panel.filterType, std::max(0.0f, saturation + nm[12]));
+            laneIn[v] = mix;
+            laneOctaves[v] = octaves;
+            laneK[v] = std::max(0.0f, resonance_ + nm[1]);
+            laneSaturation[v] = std::max(0.0f, saturation + nm[12]);
+            laneActive[v] = 1.0f;
 
-            // VCA
+            // VCA: what the filter's output is multiplied by
             voice.gateLevel += ((voice.gate ? 1.0f : 0.0f) - voice.gateLevel) * (voice.gate ? gateAttack_ : gateRelease_);
             const float amp = panel.vcaMode == VcaMode::Env ? env : voice.gateLevel;
-            float sounding = filtered * amp * velocityGain(voice.velocity) * (1.0f - panel.pressureToVca * (1.0f - voice.pressure));
-            if (matrixOn_) sounding *= std::clamp(1.0f + to[static_cast<size_t>(ModDest::Level)], 0.0f, 2.0f);
+            float gain = amp * velocityGain(voice.velocity) * (1.0f - panel.pressureToVca * (1.0f - voice.pressure));
+            if (matrixOn_) gain *= std::clamp(1.0f + to[static_cast<size_t>(ModDest::Level)], 0.0f, 2.0f);
+            laneGain[v] = gain;
+            lanePan[v] = voice.pan;
+        }
+
+        // VCF, of all voices at once
+        Lanes laneG, filtered;
+        const auto lowest = static_cast<float>(2.0 / cal::kVcfFreqZeroHz), highest = static_cast<float>(maxHz / cal::kVcfFreqZeroHz);
+        const auto toAngle = static_cast<float>(kPi * cal::kVcfFreqZeroHz / fs_);
+        for (size_t v = 0; v < kVoices; ++v) {
+            const float ratio = std::clamp(fastExp2f(laneOctaves[v]), lowest, highest);
+            laneG[v] = fastTanf(toAngle * ratio);
+        }
+        vcfs_.process(laneIn, laneG, laneK, laneSaturation, laneActive, panel.filterTwoPole, panel.filterType, filtered);
+        float sum = 0.0f, side = 0.0f;
+        for (size_t v = 0; v < kVoices; ++v) {
+            const float sounding = filtered[v] * laneGain[v];
             sum += sounding;
-            side += sounding * voice.pan;
+            side += sounding * lanePan[v];
         }
         float out = sum * voiceGain_;
         side *= voiceGain_ * sideGain_;
@@ -1261,6 +1283,8 @@ class Synth {
 
     Cpu cpu_;
     std::array<Voice, kVoices> voices_{};
+    using Lanes = VcfBank<kVoices>::Lanes;
+    VcfBank<kVoices> vcfs_; // the voices' filters, side by side
     Decimator decimator_, sideDecimator_;
     PreDecimator preDecimator_, preSideDecimator_; // HQ only
     double sampleRate_ = 0.0;
