@@ -628,8 +628,8 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         modEffect_.process(out, right, count, reader_.modFx(), reader_.modFxRate(), reader_.modFxDepth(), reader_.modFxFeedback());
         chorus_.process(out, right, count, chorus < 4 ? chorus : 0);
         ensemble_.process(out, right, count, chorus == 4);
-        delay_.process(out, right, count, delaySeconds, reader_.delayFeedback(), reader_.delayMix());
-        reverb_.process(out, right, count, reader_.reverbDecay(), reader_.reverbDamp(), reader_.reverbMix());
+        delay_.process(out, right, count, delaySeconds, reader_.delayFeedback(), reader_.delayMix(), reader_.delayTape(), reader_.delayPingPong());
+        reverb_.process(out, right, count, reader_.reverbDecay(), reader_.reverbDamp(), reader_.reverbMix(), reader_.reverbPreDelay());
         limiter_.process(out, right, count);
         if (numChannels == 1)
             for (int i = 0; i < count; ++i) out[i] = 0.5f * (out[i] + right[i]);

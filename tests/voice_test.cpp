@@ -2050,3 +2050,82 @@ TEST_CASE("the second oscillator moves the first one's frequency, by its knob an
     CHECK(tone(early, sideband) > 0.05f * tone(early, 220.0));
     CHECK(tone(late, sideband) < 1.0e-2f * tone(late, 220.0));
 }
+
+// ---- Beyond the SH-101: the delay as an echo machine, the reverb setting in later -----------
+
+TEST_CASE("ping pong sends the repeats from side to side", "[voice][modern]") {
+    const double fs = 48000.0;
+    Delay delay;
+    delay.prepare(fs);
+    std::vector<float> left(static_cast<size_t>(0.5 * fs)), right(left.size());
+    left[0] = right[0] = 1.0f;
+    delay.process(left.data(), right.data(), static_cast<int>(left.size()), 0.1, 0.5f, 1.0f, 0.0f, true);
+    const auto peak = [&](const std::vector<float>& x, double at) {
+        const auto from = static_cast<size_t>((at - 0.01) * fs), to = static_cast<size_t>((at + 0.01) * fs);
+        float most = 0.0f;
+        for (size_t i = from; i < to; ++i) most = std::max(most, std::abs(x[i]));
+        return most;
+    };
+    CHECK(peak(left, 0.1) > 0.5f); // the first on the left ...
+    CHECK(peak(right, 0.1) < 1.0e-6f);
+    CHECK(peak(right, 0.2) > 0.2f); // ... the second on the right ...
+    CHECK(peak(left, 0.2) < 1.0e-6f);
+    CHECK(peak(left, 0.3) > 0.05f); // ... the third on the left again
+    CHECK(peak(right, 0.3) < 1.0e-6f);
+}
+
+TEST_CASE("tape makes the repeats waver and lose their low end", "[voice][modern]") {
+    const double fs = 48000.0;
+    // A tone of 1 kHz for half a second, and its echo half a second later: the time between its zero crossings.
+    const auto crossings = [&](float tape) {
+        Delay delay;
+        delay.prepare(fs);
+        std::vector<float> left(static_cast<size_t>(1.0 * fs)), right(left.size());
+        for (size_t i = 0; i < left.size() / 2; ++i)
+            left[i] = right[i] = 0.3f * static_cast<float>(std::sin(2.0 * 3.14159265358979 * 1000.0 * static_cast<double>(i) / fs));
+        delay.process(left.data(), right.data(), static_cast<int>(left.size()), 0.5, 0.0f, 1.0f, tape);
+        double last = -1.0, shortest = 1.0e9, longest = 0.0;
+        for (size_t i = left.size() / 2 + 2400; i + 1 < left.size(); ++i)
+            if (left[i] <= 0.0f && left[i + 1] > 0.0f) {
+                const double at = static_cast<double>(i) + left[i] / (left[i] - left[i + 1]);
+                if (last >= 0.0) {
+                    shortest = std::min(shortest, at - last);
+                    longest = std::max(longest, at - last);
+                }
+                last = at;
+            }
+        return (longest - shortest) / 48.0; // as a part of the period
+    };
+    CHECK(crossings(0.0f) < 1.0e-3);
+    CHECK(crossings(1.0f) > 3.0e-3);
+    CHECK(crossings(1.0f) < 0.05); // a waver, no more
+
+    // A low tone's repeats: the tape takes them down faster.
+    const auto repeats = [&](float tape) {
+        Delay delay;
+        delay.prepare(fs);
+        std::vector<float> left(static_cast<size_t>(1.0 * fs)), right(left.size());
+        for (size_t i = 0; i < static_cast<size_t>(0.1 * fs); ++i)
+            left[i] = right[i] = 0.3f * static_cast<float>(std::sin(2.0 * 3.14159265358979 * 60.0 * static_cast<double>(i) / fs));
+        delay.process(left.data(), right.data(), static_cast<int>(left.size()), 0.2, 0.9f, 1.0f, tape);
+        return rms(std::vector<float>(left.begin() + static_cast<long>(0.8 * fs), left.begin() + static_cast<long>(0.9 * fs)));
+    };
+    CHECK(repeats(1.0f) < 0.5f * repeats(0.0f));
+    CHECK(repeats(0.0f) > 0.05f);
+}
+
+TEST_CASE("the reverb's pre-delay holds it back", "[voice][modern]") {
+    const double fs = 48000.0;
+    const auto wetBetween = [&](float preDelay, double from, double to) {
+        Reverb reverb;
+        reverb.prepare(fs);
+        std::vector<float> left(static_cast<size_t>(0.5 * fs)), right(left.size());
+        left[0] = right[0] = 1.0f;
+        reverb.process(left.data(), right.data(), static_cast<int>(left.size()), 0.5f, 0.3f, 1.0f, preDelay);
+        left[0] = 0.0f; // the dry impulse
+        return rms(std::vector<float>(left.begin() + static_cast<long>(from * fs), left.begin() + static_cast<long>(to * fs)));
+    };
+    CHECK(wetBetween(0.0f, 0.04, 0.09) > 1.0e-3f);
+    CHECK(wetBetween(0.5f, 0.0, 0.099) == 0.0f); // 100 ms of nothing
+    CHECK(wetBetween(0.5f, 0.14, 0.19) > 1.0e-3f);
+}

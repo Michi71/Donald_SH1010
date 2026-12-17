@@ -422,33 +422,35 @@ void DonaldSH1010Panel::buildLayers() {
     place(fader(id::filterRelease, "R"), kFader);
     endSection(rest());
 
-    // ---- 6: behind the voice
+    // ---- 6: behind the voice. A full row: its knobs are a little narrower than elsewhere.
+    constexpr int kFxKnob = kKnob - 8;
     beginRow(layers_[6], layers_[6].sections, 0, kLowerBody);
-    beginSection("DRIVE");
-    place(knob(id::drive, "DRIVE"), kKnob + 10);
-    endSection();
-    beginSection("DOUBLING");
-    place(knob(id::doubling, "DOUBLING"), kKnob + 10);
+    beginSection("DRIVE / DOUBLING");
+    place(knob(id::drive, "DRIVE"), kKnob);
+    place(knob(id::doubling, "DOUBLING"), kKnob);
     endSection();
     beginSection("PHASER / FLANGER");
     place(slide(id::modFx, "MODE", {"OFF", "PHASER", "FLANGER"}), 96);
-    place(knob(id::modFxRate, "RATE"), kKnob);
-    place(knob(id::modFxDepth, "DEPTH"), kKnob);
-    place(knob(id::modFxFeedback, "FEEDBACK"), kKnob);
+    place(knob(id::modFxRate, "RATE"), kFxKnob);
+    place(knob(id::modFxDepth, "DEPTH"), kFxKnob);
+    place(knob(id::modFxFeedback, "FEEDBACK"), kFxKnob);
     endSection();
     beginSection("CHORUS / ENSEMBLE");
     place(slide(id::chorus, "MODE", {"OFF", "I", "II", "I+II", "ENSEMBLE"}), 130);
     endSection();
     beginSection("DELAY");
-    place(knob(id::delayTime, "TIME"), kKnob);
+    place(knob(id::delayTime, "TIME"), kFxKnob);
     place(slide(id::delaySync, "SYNC", {"OFF", "1/4", "1/8.", "1/8", "1/8T", "1/16"}), 70);
-    place(knob(id::delayFeedback, "FEEDBACK"), kKnob);
-    place(knob(id::delayMix, "MIX"), kKnob);
+    place(knob(id::delayFeedback, "FEEDBACK"), kFxKnob);
+    place(knob(id::delayMix, "MIX"), kFxKnob);
+    place(knob(id::delayTape, "TAPE"), kFxKnob);
+    place(toggle(id::delayPingPong, "PING PONG"), kButton);
     endSection();
     beginSection("REVERB");
-    place(knob(id::reverbDecay, "DECAY"), kKnob);
-    place(knob(id::reverbDamp, "DAMP"), kKnob);
-    place(knob(id::reverbMix, "MIX"), kKnob);
+    place(knob(id::reverbPreDelay, "PRE-DELAY"), kFxKnob);
+    place(knob(id::reverbDecay, "DECAY"), kFxKnob);
+    place(knob(id::reverbDamp, "DAMP"), kFxKnob);
+    place(knob(id::reverbMix, "MIX"), kFxKnob);
     endSection(rest());
 
     // ---- 7: the second oscillator and the envelope of the matrix

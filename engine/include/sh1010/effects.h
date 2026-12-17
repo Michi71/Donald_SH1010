@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace sh1010 {
@@ -194,6 +195,12 @@ class Ensemble {
 
 // A stereo delay: the two channels run side by side, the repeats lose a
 // little of their top each time round. A change of the time glides.
+//
+// TAPE makes it an echo machine's: the time wavers slowly (wow) and quickly
+// (flutter), the repeats saturate and lose their low end and more of their
+// top. PING PONG sends the sum of the two channels to the left and lets each
+// repeat cross to the other side. With TAPE at nothing the time stays to the
+// sample where it is set.
 class Delay {
   public:
     static constexpr double kMaxSeconds = 2.0;
@@ -201,11 +208,11 @@ class Delay {
     void prepare(double sampleRate) {
         fs_ = sampleRate;
         size_t size = 1;
-        while (static_cast<double>(size) < kMaxSeconds * sampleRate + 8.0) size <<= 1;
+        while (static_cast<double>(size) < kMaxSeconds * sampleRate + 8.0 + kWowSeconds * sampleRate) size <<= 1;
         for (auto& line : lines_) line.assign(size, 0.0f);
         mask_ = size - 1;
         glide_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.08 * sampleRate)));
-        damp_ = static_cast<float>(1.0 - std::exp(-2.0 * 3.14159265358979323846 * 6000.0 / sampleRate));
+        lowCut_ = static_cast<float>(1.0 - std::exp(-2.0 * kPi * 140.0 / sampleRate));
         reset();
     }
 
@@ -215,10 +222,15 @@ class Delay {
         time_ = -1.0;
         mix_ = 0.0f;
         low_[0] = low_[1] = 0.0f;
+        bass_[0] = bass_[1] = 0.0f;
+        wow_ = flutter_ = 0.0;
+        drift_ = driftTarget_ = 0.0f;
+        driftCount_ = 0;
     }
 
-    // seconds: the delay time; feedback 0..1 (kept below the howl); mix 0..1.
-    void process(float* left, float* right, int numSamples, double seconds, float feedback, float mix) {
+    // seconds: the delay time; feedback 0..1 (kept below the howl); mix 0..1; tape 0..1; pingPong: the repeats cross.
+    void process(float* left, float* right, int numSamples, double seconds, float feedback, float mix, float tape = 0.0f,
+                 bool pingPong = false) {
         if (mix <= 0.0f && mix_ < 1.0e-4f) {
             if (time_ >= 0.0) reset();
             return;
@@ -226,33 +238,72 @@ class Delay {
         const double target = std::clamp(seconds, 0.001, kMaxSeconds - 0.01) * fs_;
         if (time_ < 0.0) time_ = target;
         const float back = 0.9f * std::clamp(feedback, 0.0f, 1.0f);
+        const float t = std::clamp(tape, 0.0f, 1.0f);
+        const bool worn = t > 0.0f;
+        // The top the repeats keep: 6 kHz, down to 2.4 kHz with the tape.
+        const auto damp = static_cast<float>(1.0 - std::exp(-2.0 * kPi * 6000.0 * std::pow(0.4, static_cast<double>(t)) / fs_));
+        const double wowStep = 2.0 * kPi * 0.55 / fs_, flutterStep = 2.0 * kPi * 6.3 / fs_;
+        const double wowDepth = static_cast<double>(t) * kWowSeconds * fs_, flutterDepth = static_cast<double>(t) * 0.00012 * fs_;
         float* io[2] = {left, right};
         for (int i = 0; i < numSamples; ++i) {
             // In double: a float stops short of a long time, and has too few steps left for the part between two samples.
             time_ += (target - time_) * static_cast<double>(glide_);
             mix_ += (mix - mix_) * glide_;
-            const double position = static_cast<double>(write_) - time_;
+            double delay = time_;
+            if (worn) {
+                // The wow wanders a little in its depth, as a worn capstan does.
+                if (driftCount_-- <= 0) {
+                    driftCount_ = static_cast<int>(0.25 * fs_);
+                    seed_ = seed_ * 1664525u + 1013904223u;
+                    driftTarget_ = static_cast<float>(seed_ >> 8) * (1.0f / 16777216.0f);
+                }
+                drift_ += (driftTarget_ - drift_) * 2.0e-4f;
+                wow_ += wowStep;
+                if (wow_ >= 2.0 * kPi) wow_ -= 2.0 * kPi;
+                flutter_ += flutterStep;
+                if (flutter_ >= 2.0 * kPi) flutter_ -= 2.0 * kPi;
+                delay += wowDepth * (0.6 + 0.4 * static_cast<double>(drift_)) * (1.0 + std::sin(wow_)) + flutterDepth * (1.0 + std::sin(flutter_));
+            }
+            const double position = static_cast<double>(write_) - std::max(2.0, delay);
             const double floor = std::floor(position);
             const auto part = static_cast<float>(position - floor);
             const auto index = static_cast<size_t>(static_cast<long>(floor)) & mask_;
+            float wet[2], fed[2];
             for (size_t c = 0; c < 2; ++c) {
-                auto& line = lines_[c];
-                const float wet = line[index] + (line[(index + 1) & mask_] - line[index]) * part;
-                low_[c] += (wet - low_[c]) * damp_;
-                line[write_] = io[c][i] + back * low_[c];
-                io[c][i] += mix_ * wet;
+                const auto& line = lines_[c];
+                wet[c] = line[index] + (line[(index + 1) & mask_] - line[index]) * part;
+                low_[c] += (wet[c] - low_[c]) * damp;
+                fed[c] = low_[c];
+                if (worn) {
+                    bass_[c] += (fed[c] - bass_[c]) * lowCut_;
+                    fed[c] -= t * bass_[c];
+                    fed[c] += t * (std::tanh(fed[c]) - fed[c]);
+                }
             }
+            if (pingPong) {
+                lines_[0][write_] = 0.5f * (io[0][i] + io[1][i]) + back * fed[1];
+                lines_[1][write_] = back * fed[0];
+            } else {
+                for (size_t c = 0; c < 2; ++c) lines_[c][write_] = io[c][i] + back * fed[c];
+            }
+            for (size_t c = 0; c < 2; ++c) io[c][i] += mix_ * wet[c];
             write_ = (write_ + 1) & mask_;
         }
     }
 
   private:
+    static constexpr double kPi = 3.14159265358979323846;
+    static constexpr double kWowSeconds = 0.0025; // the wow's swing at the top of TAPE
     double fs_ = 44100.0;
     std::vector<float> lines_[2];
     size_t mask_ = 0, write_ = 0;
-    float glide_ = 0.0f, damp_ = 0.0f, mix_ = 0.0f;
+    float glide_ = 0.0f, mix_ = 0.0f, lowCut_ = 0.0f;
     double time_ = -1.0; // in samples; negative: not set yet
-    float low_[2] = {0.0f, 0.0f};
+    float low_[2] = {0.0f, 0.0f}, bass_[2] = {0.0f, 0.0f};
+    double wow_ = 0.0, flutter_ = 0.0;
+    float drift_ = 0.0f, driftTarget_ = 0.0f;
+    int driftCount_ = 0;
+    uint32_t seed_ = 0x2545f491u;
 };
 
 // Not in the SH-101: a phaser or a flanger, one at a time, on the two
@@ -348,19 +399,28 @@ class ModEffect {
 // Not in the SH-101: a reverb. Eight delay lines feed one another through a
 // matrix that loses nothing (each takes its own signal less a quarter of the
 // sum of all); what makes the sound die away is a gain and a low pass in each
-// line, set so that it falls by 60 dB in the decay time. Two all-pass stages
-// a channel smear the input first. With the mix at nothing it passes the
+// line, set so that it falls by 60 dB in the decay time. The length of each
+// line wavers a little, each at a pace of its own, so that the tail does not
+// ring on fixed tones. Two all-pass stages a channel smear the input first,
+// after a PRE-DELAY of up to 200 ms. With the mix at nothing it passes the
 // signal untouched.
 class Reverb {
   public:
+    static constexpr double kMaxPreDelay = 0.2;
+
     void prepare(double sampleRate) {
         fs_ = sampleRate;
         static constexpr double seconds[kLines] = {0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0599, 0.0677, 0.0731};
+        static constexpr double rates[kLines] = {0.31, 0.47, 0.37, 0.59, 0.43, 0.53, 0.29, 0.41}; // Hz
+        depth_ = static_cast<float>(0.00025 * sampleRate);
         for (size_t i = 0; i < kLines; ++i) {
             length_[i] = static_cast<size_t>(seconds[i] * sampleRate);
             size_t size = 1;
-            while (size < length_[i] + 2) size <<= 1;
+            while (static_cast<double>(size) < static_cast<double>(length_[i]) + 2.0 * depth_ + 4.0) size <<= 1;
             lines_[i].assign(size, 0.0f);
+            const double w = 2.0 * 3.14159265358979323846 * rates[i] / sampleRate;
+            turnCos_[i] = static_cast<float>(std::cos(w));
+            turnSin_[i] = static_cast<float>(std::sin(w));
         }
         static constexpr double smear[4] = {0.0047, 0.0036, 0.0127, 0.0093};
         for (size_t c = 0; c < 2; ++c)
@@ -371,6 +431,9 @@ class Reverb {
                 while (size < pass.length + 2) size <<= 1;
                 pass.line.assign(size, 0.0f);
             }
+        size_t size = 1;
+        while (static_cast<double>(size) < kMaxPreDelay * sampleRate + 4.0) size <<= 1;
+        for (auto& line : pre_) line.assign(size, 0.0f);
         glide_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.05 * sampleRate)));
         reset();
     }
@@ -382,14 +445,22 @@ class Reverb {
                 std::fill(pass.line.begin(), pass.line.end(), 0.0f);
                 pass.write = 0;
             }
+        for (auto& line : pre_) std::fill(line.begin(), line.end(), 0.0f);
         low_.fill(0.0f);
-        write_ = 0;
+        for (size_t i = 0; i < kLines; ++i) { // each starts at a phase of its own
+            const double phase = 0.785398163397 * static_cast<double>(i);
+            cos_[i] = static_cast<float>(std::cos(phase));
+            sin_[i] = static_cast<float>(std::sin(phase));
+        }
+        write_ = preWrite_ = 0;
         mix_ = 0.0f;
+        preDelay_ = -1.0f;
         active_ = false;
     }
 
-    // decay 0..1: 0.3 to 12 seconds; damp 0..1: how soon the highs die away; mix 0..1: the reverb beside the dry signal.
-    void process(float* left, float* right, int numSamples, float decay, float damp, float mix) {
+    // decay 0..1: 0.3 to 12 seconds; damp 0..1: how soon the highs die away; mix 0..1: the reverb beside the dry signal;
+    // preDelay 0..1: up to 200 ms before it sets in.
+    void process(float* left, float* right, int numSamples, float decay, float damp, float mix, float preDelay = 0.0f) {
         if (mix <= 0.0f && mix_ < 1.0e-4f) {
             if (active_) reset();
             return;
@@ -399,11 +470,26 @@ class Reverb {
         const double corner = 14000.0 * std::pow(1500.0 / 14000.0, static_cast<double>(std::clamp(damp, 0.0f, 1.0f)));
         const auto lowpass = static_cast<float>(1.0 - std::exp(-2.0 * 3.14159265358979323846 * std::min(corner, 0.45 * fs_) / fs_));
         std::array<float, kLines> gain;
-        for (size_t i = 0; i < kLines; ++i) gain[i] = static_cast<float>(std::pow(10.0, -3.0 * static_cast<double>(length_[i]) / (rt60 * fs_)));
+        for (size_t i = 0; i < kLines; ++i)
+            gain[i] = static_cast<float>(std::pow(10.0, -3.0 * (static_cast<double>(length_[i]) + static_cast<double>(depth_)) / (rt60 * fs_)));
+        const auto preTarget = static_cast<float>(std::clamp(preDelay, 0.0f, 1.0f) * kMaxPreDelay * fs_);
+        if (preDelay_ < 0.0f) preDelay_ = preTarget;
+        const size_t preMask = pre_[0].size() - 1;
         for (int n = 0; n < numSamples; ++n) {
             mix_ += (mix - mix_) * glide_;
-            // the input, smeared
+            preDelay_ += (preTarget - preDelay_) * glide_;
+            // the input, after the pre-delay ...
             float in[2] = {left[n], right[n]};
+            pre_[0][preWrite_] = in[0];
+            pre_[1][preWrite_] = in[1];
+            if (preDelay_ > 0.0f) {
+                const float position = static_cast<float>(preWrite_ + pre_[0].size()) - preDelay_;
+                const auto floor = static_cast<size_t>(position);
+                const float part = position - static_cast<float>(floor);
+                for (size_t c = 0; c < 2; ++c) in[c] = pre_[c][floor & preMask] + (pre_[c][(floor + 1) & preMask] - pre_[c][floor & preMask]) * part;
+            }
+            preWrite_ = (preWrite_ + 1) & preMask;
+            // ... smeared
             for (size_t c = 0; c < 2; ++c)
                 for (auto& pass : passes_[c]) {
                     const size_t mask = pass.line.size() - 1;
@@ -413,12 +499,20 @@ class Reverb {
                     pass.write = (pass.write + 1) & mask;
                     in[c] = delayed - 0.6f * fed;
                 }
-            // what the lines give, damped, and its sum
+            // what the lines give, at their wavering lengths, damped, and its sum
             std::array<float, kLines> out;
             float sum = 0.0f;
             for (size_t i = 0; i < kLines; ++i) {
-                const size_t mask = lines_[i].size() - 1;
-                low_[i] += (lines_[i][(write_ - length_[i]) & mask] - low_[i]) * lowpass;
+                const float c = cos_[i] * turnCos_[i] - sin_[i] * turnSin_[i];
+                sin_[i] = sin_[i] * turnCos_[i] + cos_[i] * turnSin_[i];
+                cos_[i] = c;
+                const auto& line = lines_[i];
+                const size_t mask = line.size() - 1;
+                const float back = static_cast<float>(length_[i]) + depth_ * (1.0f + sin_[i]);
+                const auto whole = static_cast<size_t>(back);
+                const float part = back - static_cast<float>(whole);
+                const float a = line[(write_ - whole) & mask], b = line[(write_ - whole - 1) & mask];
+                low_[i] += (a + (b - a) * part - low_[i]) * lowpass;
                 out[i] = gain[i] * low_[i];
                 sum += out[i];
             }
@@ -433,6 +527,12 @@ class Reverb {
             left[n] += mix_ * 0.5f * wet[0];
             right[n] += mix_ * 0.5f * wet[1];
         }
+        // The oscillators turn by multiplication; keep them on the circle.
+        for (size_t i = 0; i < kLines; ++i) {
+            const float r = 1.0f / std::sqrt(cos_[i] * cos_[i] + sin_[i] * sin_[i]);
+            cos_[i] *= r;
+            sin_[i] *= r;
+        }
     }
 
   private:
@@ -445,9 +545,10 @@ class Reverb {
     std::vector<float> lines_[kLines];
     size_t length_[kLines] = {};
     Pass passes_[2][2];
-    std::array<float, kLines> low_{};
-    size_t write_ = 0;
-    float glide_ = 0.0f, mix_ = 0.0f;
+    std::vector<float> pre_[2];
+    std::array<float, kLines> low_{}, cos_{}, sin_{}, turnCos_{}, turnSin_{};
+    size_t write_ = 0, preWrite_ = 0;
+    float glide_ = 0.0f, mix_ = 0.0f, depth_ = 0.0f, preDelay_ = -1.0f;
     bool active_ = false;
 };
 

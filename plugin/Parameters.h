@@ -170,6 +170,10 @@ inline constexpr const char* quality = "quality";
 // Not in the SH-101: linear FM of the first oscillator by the second
 inline constexpr const char* vco2Fm = "vco2Fm";
 inline constexpr const char* vco2FmEnv = "vco2FmEnv";
+// Not in the SH-101: the delay as an echo machine, crossing sides; the reverb setting in later
+inline constexpr const char* delayTape = "delayTape";
+inline constexpr const char* delayPingPong = "delayPingPong";
+inline constexpr const char* reverbPreDelay = "reverbPreDelay";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -194,7 +198,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::mod1Source, id::mod1Dest, id::mod1Amount, id::mod2Source, id::mod2Dest, id::mod2Amount,
     id::mod3Source, id::mod3Dest, id::mod3Amount, id::mod4Source, id::mod4Dest, id::mod4Amount,
     id::waveLevel, id::waveSet, id::wavePosition, id::waveOctave, id::filterType,
-    id::drift, id::vcfSaturation, id::vco2Fm, id::vco2FmEnv,
+    id::drift, id::vcfSaturation, id::vco2Fm, id::vco2FmEnv, id::delayTape, id::delayPingPong, id::reverbPreDelay,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -275,6 +279,9 @@ class PanelReader {
     float reverbDecay() const noexcept { return more_[22]->load(); }
     float reverbDamp() const noexcept { return more_[23]->load(); }
     float reverbMix() const noexcept { return more_[24]->load(); }
+    float delayTape() const noexcept { return delayTape_->load(); }
+    bool delayPingPong() const noexcept { return delayPingPong_->load() > 0.5f; }
+    float reverbPreDelay() const noexcept { return reverbPreDelay_->load(); }
     int clockDivision() const noexcept { return static_cast<int>(clockDivision_->load() + 0.5f); }
     int lfoSync() const noexcept { return static_cast<int>(lfoSync_->load() + 0.5f); }
     float doubling() const noexcept { return doubling_->load(); }
@@ -353,6 +360,9 @@ class PanelReader {
     std::atomic<float>* quality_;
     std::atomic<float>* vco2Fm_;
     std::atomic<float>* vco2FmEnv_;
+    std::atomic<float>* delayTape_;
+    std::atomic<float>* delayPingPong_;
+    std::atomic<float>* reverbPreDelay_;
     std::array<const ModulatableParameter*, sh1010::kNoteTargets> modulatable_{}; // their monophonic modulation
     std::atomic<float>* more_[25]; // filterEnv ... reverbMix, in the order of their ids
     std::atomic<float>* osc_[27];  // vco2Level ... filterType, likewise

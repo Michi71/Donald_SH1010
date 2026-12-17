@@ -208,6 +208,9 @@ Layout createLayout() {
     choice(layout, id::quality, "Quality", {"Normal", "HQ", "HQ Offline"}, 2);
     slider(layout, id::vco2Fm, "VCO 2 > VCO 1 FM", 0.0f);
     slider(layout, id::vco2FmEnv, "VCO 2 > VCO 1 FM Env", 0.0f);
+    slider(layout, id::delayTape, "Delay Tape", 0.0f);
+    button(layout, id::delayPingPong, "Delay Ping Pong");
+    slider(layout, id::reverbPreDelay, "Reverb Pre-Delay", 0.0f);
     return layout;
 }
 
@@ -263,7 +266,8 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)),
       drift_(state.getRawParameterValue(id::drift)), vcfSaturation_(state.getRawParameterValue(id::vcfSaturation)),
       quality_(state.getRawParameterValue(id::quality)), vco2Fm_(state.getRawParameterValue(id::vco2Fm)),
-      vco2FmEnv_(state.getRawParameterValue(id::vco2FmEnv)) {
+      vco2FmEnv_(state.getRawParameterValue(id::vco2FmEnv)), delayTape_(state.getRawParameterValue(id::delayTape)),
+      delayPingPong_(state.getRawParameterValue(id::delayPingPong)), reverbPreDelay_(state.getRawParameterValue(id::reverbPreDelay)) {
     static constexpr const char* ids[25] = {id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease, id::lfo2Rate,
                                             id::lfo2Wave,  id::lfo2Vco,      id::lfo2Vcf,     id::lfo2Pw,        id::highPass,      id::unisonWidth,
                                             id::chorus,    id::delayTime,    id::delaySync,   id::delayFeedback, id::delayMix,      id::mpe,

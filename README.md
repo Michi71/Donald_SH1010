@@ -374,11 +374,19 @@ it is heard until it is switched in or turned up.
 - **LFO 2:** a second LFO (triangle, square, saw or random steps, 0.1 to
   30 Hz) on the pitch, the cutoff and the pulse width.
 - **DELAY:** a stereo delay of 20 ms to 1.5 s, or a note value of the tempo
-  (the own TEMPO, or the host's).
+  (the own TEMPO, or the host's). **TAPE** makes it an echo machine's: the
+  time wavers slowly and quickly (wow and flutter), and the repeats
+  saturate and lose their low end and more of their top each time round.
+  At no TAPE the time stays where it is set, to the sample. **PING PONG**
+  sends the sum of both channels to the left and lets each repeat cross to
+  the other side.
 - **REVERB:** behind the delay, the last in the row. Eight delay lines feed
-  one another; DECAY sets the time in which a low tone dies away (0.3 to
-  12 s), DAMP how much sooner the highs do, MIX the reverb beside the dry
-  signal. Like the other effects it leaves the signal untouched when off.
+  one another, each of a length that wavers a little at a pace of its own,
+  so that the tail does not ring on fixed tones. PRE-DELAY holds the reverb
+  back by up to 200 ms; DECAY sets the time in which a low tone dies away
+  (0.3 to 12 s), DAMP how much sooner the highs do, MIX the reverb beside
+  the dry signal. Like the other effects it leaves the signal untouched
+  when off.
 - **MPE:** on the MIDI channels above the first, pitch bend (48 semitones),
   pressure and controller 74 belong to the single note. Pressure works
   through AT > VCF and AT > VCA, controller 74 moves the cutoff by three
