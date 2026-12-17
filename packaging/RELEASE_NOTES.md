@@ -1,8 +1,23 @@
-# Donald SH1010 0.4.2
+# Donald SH1010 0.4.3
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## Fixed in 0.4.3
+- **Distortion in poly mode:** the voices of poly and chord mode were simply
+  added, so a chord of four to six keys struck hard went up to 10 dB over
+  full scale and clipped. The sum is now taken down by the root of the
+  number of voices that may sound together; one or two voices keep their
+  level, mono and unison are unchanged.
+- A limiter at the output, after the reverb, keeps the level below full
+  scale. Below it the sound passes untouched.
+- Notch Phase Pad, High Pass Strings and Phaser Clav are mixed a little
+  lower, so that every factory patch plays a hard chord of four without the
+  limiter. Patches already in a project keep their values until the factory
+  patches are restored.
+- Single notes of the poly patches are a little quieter than in 0.4.2; the
+  sessions are those of 0.4.2.
 
 ## Fixed in 0.4.2
 - **Choosing a patch:** a click on a patch in the PATCH list sometimes did
