@@ -63,6 +63,7 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     delay_.prepare(44100.0);
     modEffect_.prepare(44100.0);
     reverb_.prepare(44100.0);
+    limiter_.prepare(44100.0);
     // Every slot starts as the panel's defaults, the first ones as the factory patches.
     const auto& factory = sh1010plug::factoryPresets();
     for (size_t slot = 0; slot < patches_.size(); ++slot) {
@@ -335,6 +336,7 @@ void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock
     delay_.prepare(sampleRate);
     modEffect_.prepare(sampleRate);
     reverb_.prepare(sampleRate);
+    limiter_.prepare(sampleRate);
     scratch_.setSize(3, juce::jmax(kScratchSamples, samplesPerBlock)); // processBlock never makes it larger
     keyboardState.reset();
 }
@@ -495,7 +497,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         }
 
         // Two channels: DOUBLING makes them of the one voice, the unison's width
-        // lies between them, then phaser or flanger, chorus, delay and reverb. A single output gets their sum.
+        // lies between them, then phaser or flanger, chorus, delay, reverb and the limiter. A single output gets their sum.
         doubling_.process(out, out, right, count, reader_.doubling());
         for (int i = 0; i < count; ++i) {
             out[i] += side[i];
@@ -506,6 +508,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         ensemble_.process(out, right, count, chorus == 4);
         delay_.process(out, right, count, delaySeconds, reader_.delayFeedback(), reader_.delayMix());
         reverb_.process(out, right, count, reader_.reverbDecay(), reader_.reverbDamp(), reader_.reverbMix());
+        limiter_.process(out, right, count);
         if (numChannels == 1)
             for (int i = 0; i < count; ++i) out[i] = 0.5f * (out[i] + right[i]);
         start += count;

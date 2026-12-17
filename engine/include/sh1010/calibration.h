@@ -181,6 +181,10 @@ inline constexpr int kVoices = 8;
 // about as loud as one voice. Other numbers of voices are spread evenly.
 inline constexpr float kUnisonCents[4] = {-11.0f, -4.0f, 4.0f, 11.0f};
 inline constexpr float kUnisonGain = 0.5f;
+// Poly and chord: the voices add up, so the sum is taken down by the root of
+// how many may sound at once. Up to two keep the level of one voice; a chord
+// that still goes over full scale is caught by the limiter at the output.
+inline constexpr float kPolyGain = 1.5f;
 // Range of the master tune, in Hz for A4.
 inline constexpr float kMasterTuneMinHz = 430.0f;
 inline constexpr float kMasterTuneMaxHz = 450.0f;

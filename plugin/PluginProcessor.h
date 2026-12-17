@@ -112,6 +112,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
 
     // ---- For tests ---------------------------------------------------------
     sh1010::Synth& engine() noexcept { return synth_; }
+    float limiterGain() const noexcept { return limiter_.gain(); } // 1: the limiter does nothing now
     // What the timer does: the LOAD lamp goes out when the memory is full.
     void syncSequencerButton();
 
@@ -146,6 +147,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     sh1010::Delay delay_;
     sh1010::ModEffect modEffect_;
     sh1010::Reverb reverb_;
+    sh1010::Limiter limiter_; // last: keeps the output below full scale
     static constexpr int kScratchSamples = 1024;
     // What goes out to the host: the notes of the sequencer and the arpeggio, on channel 1.
     juce::MidiBuffer midiOut_;

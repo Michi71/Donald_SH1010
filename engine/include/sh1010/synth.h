@@ -636,7 +636,15 @@ class Synth {
         resonanceTarget_ = std::pow(panel.resonance, cal::kResonanceCurve) * cal::kResonanceMax;
         widthTarget_ = panel.pulseWidth;
         volumeTarget_ = panel.volume * panel.volume * cal::kOutputGain;
-        voiceGain_ = assign_ == Assign::Unison ? cal::kUnisonGain * 2.0f / std::sqrt(static_cast<float>(std::clamp(panel.unisonVoices, 2, cal::kVoices))) : 1.0f;
+        if (assign_ == Assign::Unison) {
+            voiceGain_ = cal::kUnisonGain * 2.0f / std::sqrt(static_cast<float>(std::clamp(panel.unisonVoices, 2, cal::kVoices)));
+        } else if (assign_ == Assign::Poly || assign_ == Assign::Chord) { // keys or chord notes that may sound together
+            const int together = assign_ == Assign::Poly ? polyVoices_
+                                                         : 1 + static_cast<int>(std::count(panel.chordOn.begin(), panel.chordOn.end(), true));
+            voiceGain_ = std::min(1.0f, cal::kPolyGain / std::sqrt(static_cast<float>(together)));
+        } else {
+            voiceGain_ = 1.0f;
+        }
         levelTarget_[0] = panel.pulseLevel * cal::kPulseLevel * cal::kMixerGain;
         levelTarget_[1] = panel.sawLevel * cal::kSawLevel * cal::kMixerGain;
         levelTarget_[2] = panel.subLevel * cal::kSubLevel * cal::kMixerGain;

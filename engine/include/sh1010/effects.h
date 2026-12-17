@@ -451,4 +451,53 @@ class Reverb {
     bool active_ = false;
 };
 
+// The last stage: a limiter on both channels at once that keeps the output
+// below full scale. It takes the level down at once to where the loudest
+// sample fits, holds it while the peaks keep coming (longer than a period of
+// the lowest note, so that it does not ripple with the wave) and lets it up
+// again slowly. Below the ceiling it passes the signal through untouched.
+class Limiter {
+public:
+    void prepare(double sampleRate) {
+        holdSamples_ = static_cast<int>(kHoldSeconds * sampleRate);
+        release_ = static_cast<float>(1.0 - std::exp(-1.0 / (kReleaseSeconds * sampleRate)));
+        reset();
+    }
+
+    void reset() {
+        gain_ = 1.0f;
+        hold_ = 0;
+    }
+
+    void process(float* left, float* right, int numSamples) {
+        for (int i = 0; i < numSamples; ++i) {
+            const float peak = std::max(std::abs(left[i]), std::abs(right[i]));
+            const float fits = peak > 1.0e-9f ? kCeiling / peak : 1.0e9f; // the gain at which this sample just fits
+            if (fits < gain_ * kRetrigger) { // as loud as before, or louder
+                gain_ = std::min(gain_, fits);
+                hold_ = holdSamples_;
+            } else if (hold_ > 0) {
+                --hold_;
+            } else if (gain_ < 1.0f) {
+                gain_ = std::min(1.0f, gain_ + (1.0f - gain_) * release_ + 1.0e-6f);
+            }
+            if (gain_ < 1.0f) {
+                left[i] *= gain_;
+                right[i] *= gain_;
+            }
+        }
+    }
+
+    // How far the level is taken down now: 1 is not at all.
+    float gain() const { return gain_; }
+
+    static constexpr float kCeiling = 0.977f; // -0.2 dB
+
+private:
+    static constexpr double kHoldSeconds = 0.06, kReleaseSeconds = 0.25;
+    static constexpr float kRetrigger = 1.05f;
+    float gain_ = 1.0f, release_ = 0.0f;
+    int hold_ = 0, holdSamples_ = 0;
+};
+
 } // namespace sh1010

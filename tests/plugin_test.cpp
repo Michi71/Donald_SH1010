@@ -604,6 +604,24 @@ TEST_CASE("every factory patch names parameters of a patch and sounds", "[plugin
         CHECK(std::isfinite(peak));
         CHECK(loudest > 0.01f); // it is heard
         CHECK(peak < 1.0f);     // and stays below full scale
+
+        // A chord of four, struck as hard as can be: below full scale without the limiter's help.
+        DonaldSH1010Processor chord;
+        chord.prepareToPlay(48000.0, 512);
+        chord.selectPatch(static_cast<int>(slot));
+        float chordPeak = 0.0f, limited = 1.0f;
+        for (int block = 0; block < 150; ++block) {
+            juce::MidiBuffer midi;
+            if (block == 1)
+                for (const int key : {48, 52, 55, 60}) midi.addEvent(juce::MidiMessage::noteOn(1, key, 1.0f), 0);
+            buffer.clear();
+            chord.processBlock(buffer, midi);
+            chordPeak = juce::jmax(chordPeak, buffer.getMagnitude(0, 0, 512), buffer.getMagnitude(1, 0, 512));
+            limited = juce::jmin(limited, chord.limiterGain());
+        }
+        CAPTURE(chordPeak, limited);
+        CHECK(chordPeak < 1.0f);
+        CHECK(limited > 0.97f); // at most a quarter of a decibel
     }
 }
 

@@ -1251,6 +1251,60 @@ TEST_CASE("the reverb rings on for its decay time and passes the signal untouche
     }
 }
 
+TEST_CASE("poly and chord mode take the sum down by the root of the voices that may sound together", "[voice][modern]") {
+    const auto level = [](Assign assign, int voices, int chordNotes) {
+        auto synth = plainSynth();
+        synth.panel.assign = assign;
+        synth.panel.polyVoices = voices;
+        for (int i = 0; i < 3; ++i) synth.panel.chordOn[static_cast<size_t>(i)] = i < chordNotes - 1;
+        render(synth, 0.01);
+        synth.noteOn(57);
+        render(synth, 0.2);
+        return rms(render(synth, 0.5));
+    };
+    const float mono = level(Assign::Mono, 1, 1);
+    CHECK(level(Assign::Poly, 1, 1) == Approx(mono).epsilon(0.01)); // one or two voices: as loud as mono
+    CHECK(level(Assign::Poly, 2, 1) == Approx(mono).epsilon(0.01));
+    CHECK(level(Assign::Poly, 8, 1) == Approx(mono * cal::kPolyGain / std::sqrt(8.0f)).epsilon(0.01));
+    CHECK(level(Assign::Chord, 1, 1) == Approx(mono).epsilon(0.01)); // the chord with only its key
+}
+
+TEST_CASE("the limiter keeps the output below full scale and passes what fits untouched", "[voice][modern]") {
+    for (const double fs : {44100.0, 96000.0}) {
+        INFO("at " << fs);
+        const auto count = static_cast<size_t>(2.0 * fs);
+        const auto tone = [&](float amplitude, double hz) {
+            std::vector<float> x(count);
+            for (size_t i = 0; i < count; ++i) x[i] = amplitude * static_cast<float>(std::sin(2.0 * 3.14159265358979 * hz * static_cast<double>(i) / fs));
+            return x;
+        };
+        Limiter limiter;
+        limiter.prepare(fs);
+
+        const auto quiet = tone(0.9f, 220.0);
+        auto left = quiet, right = quiet;
+        limiter.process(left.data(), right.data(), static_cast<int>(count));
+        CHECK(left == quiet);
+        CHECK(limiter.gain() == 1.0f);
+
+        // Three times full scale, in a low tone: below the ceiling at every sample, and held steady, so the wave keeps its shape.
+        left = tone(3.0f, 40.0);
+        right = tone(-1.0f, 40.0);
+        limiter.process(left.data(), right.data(), static_cast<int>(count));
+        CHECK(peak(left) <= Limiter::kCeiling + 1.0e-6f); // give or take the rounding
+        CHECK(peak(right) <= Limiter::kCeiling / 3.0f + 1.0e-4f); // both channels by the same gain
+        const auto second = std::vector<float>(left.begin() + static_cast<long>(fs), left.end());
+        CHECK(peak(second) == Approx(Limiter::kCeiling).epsilon(0.01));
+        CHECK(rms(second) == Approx(Limiter::kCeiling / std::sqrt(2.0f)).epsilon(0.02)); // a sine still, not squared off
+
+        // Then quiet again: within a second it lets the level up all the way.
+        left = right = std::vector<float>(count, 0.1f);
+        limiter.process(left.data(), right.data(), static_cast<int>(count));
+        CHECK(left.back() == 0.1f);
+        CHECK(limiter.gain() == 1.0f);
+    }
+}
+
 TEST_CASE("the second oscillator rests until it is asked for, and sounds at its interval", "[voice][modern]") {
     const auto play = [](const std::function<void(Panel&)>& set) {
         auto synth = plainSynth();
