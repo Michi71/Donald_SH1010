@@ -17,20 +17,20 @@ inspiration. "Donald SH1010" is a working title.
 and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
 as the clock, an arpeggio and a 100-step sequencer. With everything else
 switched off, that is what sounds. Around it: unison, up to eight voices and
-chord memory, MPE and CLAP's modulation per note, voices that drift apart
-as analogue ones do; a second oscillator with hard sync, a ring modulator
-and linear FM; a wave oscillator with four sets of computed waveforms; band
+chord memory, MPE and CLAP's modulation per note, voices that drift apart as
+analogue ones do; a second oscillator with hard sync, a ring modulator and
+linear FM; a wave oscillator with four sets of computed waveforms; band
 pass, high pass and notch besides the low pass, 12 dB slope, filter FM,
-saturating stages; a second LFO, a third envelope and a modulation matrix
-of four rows; a step editor with slide, gate length, velocity, ratchet and
+saturating stages; a second LFO, a third envelope and a modulation matrix of
+four rows; a step editor with slide, gate length, velocity, ratchet and
 chance per step; drive, doubling, phaser or flanger, chorus and ensemble,
-delay and reverb; Scala tunings; 64 patch and pattern slots with 60
-factory patches; sequencer and arpeggio in poly mode with chords to a step; recording into the sequence that plays,
-the sequence as a MIDI file by drag and drop and a MIDI file onto the
-steps, a MIDI output for sequencer and arpeggio; a window that can be
-resized; MIDI learn (right click a
-control) and an about box (click the name). The sections below say what
-each part does.
+delay and reverb; Scala tunings; 64 patch and pattern slots with 60 factory
+patches; sequencer and arpeggio in poly mode with chords to a step;
+recording into the sequence that plays, the sequence as a MIDI file by drag
+and drop and a MIDI file onto the steps, a MIDI output for sequencer and
+arpeggio; a window that can be resized; MIDI learn (right click a control)
+and an about box (click the name). The sections below say what each part
+does.
 
 ## Download
 
