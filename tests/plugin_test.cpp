@@ -2010,3 +2010,86 @@ TEST_CASE("QUALITY runs the voices at four times the rate in HQ, and when render
     setChoice(p, sh1010plug::id::quality, 1);
     CHECK(rate() == 4);
 }
+
+namespace {
+
+clap_event_note clapNote(uint16_t type, int32_t id, int16_t key, uint32_t time = 0) {
+    clap_event_note note{};
+    note.header.size = sizeof(clap_event_note);
+    note.header.type = type;
+    note.header.time = time;
+    note.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+    note.note_id = id;
+    note.port_index = 0;
+    note.channel = 0;
+    note.key = key;
+    note.velocity = 0.9;
+    return note;
+}
+
+// The host's output queue: the ends of notes it is told of.
+struct NoteEnds {
+    std::vector<int32_t> ids;
+    clap_output_events events{this, [](const clap_output_events* list, const clap_event_header_t* event) {
+                                  if (event->type == CLAP_EVENT_NOTE_END)
+                                      static_cast<NoteEnds*>(list->ctx)->ids.push_back(reinterpret_cast<const clap_event_note*>(event)->note_id);
+                                  return true;
+                              }};
+};
+
+} // namespace
+
+TEST_CASE("CLAP: a note keeps its id, takes modulation of its own, and its end is told", "[plugin]") {
+    DonaldSH1010Processor p;
+    setChoice(p, sh1010plug::id::assignMode, 2); // poly
+    p.prepareToPlay(48000.0, 512);
+    juce::AudioBuffer<float> buffer(2, 512);
+    juce::MidiBuffer midi;
+    NoteEnds ends;
+    const auto block = [&] {
+        midi.clear();
+        p.processBlock(buffer, midi);
+        p.addOutboundEventsToQueue(&ends.events, midi, 0);
+        return buffer.getRMSLevel(0, 0, 512);
+    };
+    auto* saw = dynamic_cast<sh1010plug::ModulatableParameter*>(p.apvts.getParameter(sh1010plug::id::mixSaw));
+    REQUIRE(saw != nullptr);
+    CHECK(saw->supportsPolyphonicModulation());
+    CHECK(p.supportsDirectEvent(CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON));
+
+    const auto on = clapNote(CLAP_EVENT_NOTE_ON, 7, 57);
+    p.handleDirectEvent(&on.header, 0);
+    for (int i = 0; i < 10; ++i) block();
+    const float sounding = block();
+    CHECK(sounding > 0.01f);
+    CHECK(p.gateLamp());
+
+    // The saw taken away for this note alone: by its id, with no key given.
+    saw->applyPolyphonicModulation(7, 0, -1, -1, -1.0);
+    for (int i = 0; i < 10; ++i) block();
+    CHECK(block() < 0.05f * sounding);
+    // A modulation of another note does not reach it; the whole parameter's (monophonic) does.
+    saw->applyPolyphonicModulation(8, 0, 0, 60, 0.0);
+    saw->applyPolyphonicModulation(7, 0, -1, -1, 0.0);
+    for (int i = 0; i < 10; ++i) block();
+    CHECK(block() == Catch::Approx(sounding).epsilon(0.1));
+    saw->applyMonophonicModulation(-1.0);
+    for (int i = 0; i < 10; ++i) block();
+    CHECK(block() < 0.05f * sounding);
+    saw->applyMonophonicModulation(0.0);
+
+    // Let go: it ends once its release has run out, and the host hears of it once.
+    const auto off = clapNote(CLAP_EVENT_NOTE_OFF, 7, 57);
+    p.handleDirectEvent(&off.header, 0);
+    block();
+    CHECK(ends.ids.empty()); // still ringing
+    for (int i = 0; i < 2000 && ends.ids.empty(); ++i) block();
+    REQUIRE(ends.ids.size() == 1);
+    CHECK(ends.ids[0] == 7);
+    for (int i = 0; i < 10; ++i) block();
+    CHECK(ends.ids.size() == 1);
+
+    clap_voice_info info{};
+    CHECK(p.voiceInfoGet(&info));
+    CHECK(info.voice_capacity == 8);
+}

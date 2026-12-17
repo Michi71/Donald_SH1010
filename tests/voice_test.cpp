@@ -1959,3 +1959,58 @@ TEST_CASE("the HQ mode folds back less of what the voices make above the band", 
     // The drive at E7: -51 dB, in HQ -84 dB.
     CHECK(worstFold(true, 100, 0.0f, 0.6f) < worstFold(false, 100, 0.0f, 0.6f) - 20.0);
 }
+
+// ---- Beyond the SH-101: modulation per note ---------------------------------------
+
+TEST_CASE("modulation per note moves only the voices that play its key", "[voice][modern]") {
+    // Two keys in poly mode; the saw of the upper one taken out for it alone: only the lower one is heard.
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Poly;
+    render(synth, 0.01);
+    synth.noteOn(57);
+    synth.noteOn(64);
+    render(synth, 0.2);
+    CHECK(frequency(render(synth, 0.5)) != Approx(220.0).epsilon(0.01)); // both together
+    synth.setNoteModulation(64, NoteTarget::SawLevel, -1.0f);
+    render(synth, 0.1);
+    CHECK(frequency(render(synth, 0.5)) == Approx(220.0).epsilon(0.002));
+    synth.clearNoteModulation(64);
+    render(synth, 0.1);
+    CHECK(frequency(render(synth, 0.5)) != Approx(220.0).epsilon(0.01));
+
+    // In mono mode the one voice takes the modulation of the key that sounds: TUNE at its top is 50 cents.
+    auto mono = plainSynth();
+    mono.noteOn(57);
+    mono.setNoteModulation(57, NoteTarget::Tune, 1.0f);
+    mono.setNoteModulation(60, NoteTarget::Tune, -1.0f); // another key's: not heard
+    render(mono, 0.2);
+    CHECK(frequency(render(mono, 0.5)) == Approx(220.0 * std::exp2(0.5 / 12.0)).epsilon(0.002));
+    mono.noteOn(60);
+    render(mono, 0.2);
+    CHECK(frequency(render(mono, 0.5)) == Approx(261.63 * std::exp2(-0.5 / 12.0)).epsilon(0.002));
+}
+
+TEST_CASE("modulation per note reaches the filter, and a key sounds until its release has ended", "[voice][modern]") {
+    const auto level = [](float amount) {
+        auto synth = plainSynth();
+        synth.panel.cutoff = 0.7f;
+        synth.setNoteModulation(57, NoteTarget::Cutoff, amount);
+        synth.noteOn(57);
+        render(synth, 0.3);
+        return rms(render(synth, 0.5));
+    };
+    CHECK(level(-0.4f) < 0.5f * level(0.0f)); // closed further for this note
+
+    auto synth = plainSynth();
+    synth.panel.vcaMode = VcaMode::Env;
+    synth.panel.release = 0.2f;
+    synth.noteOn(57);
+    render(synth, 0.2);
+    CHECK(synth.keySounding(57));
+    CHECK(!synth.keySounding(60));
+    synth.noteOff(57);
+    render(synth, 0.05);
+    CHECK(synth.keySounding(57)); // ringing out
+    for (int i = 0; i < 100 && synth.keySounding(57); ++i) render(synth, 0.1);
+    CHECK(!synth.keySounding(57)); // within ten seconds
+}

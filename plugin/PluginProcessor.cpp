@@ -56,6 +56,7 @@ constexpr ControlMap kControls[] = {
 DonaldSH1010Processor::DonaldSH1010Processor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "DonaldSH1010", sh1010plug::createLayout()), reader_(apvts) {
+    setModulationSink(this);
     synth_.prepare(44100.0);
     doubling_.prepare(44100.0);
     chorus_.prepare(44100.0);
@@ -340,6 +341,117 @@ void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock
     limiter_.prepare(sampleRate);
     scratch_.setSize(3, juce::jmax(kScratchSamples, samplesPerBlock)); // processBlock never makes it larger
     keyboardState.reset();
+    clapNotes_.fill({});
+    clapNoteEventCount_ = clapNoteEndCount_ = 0;
+}
+
+// ---- CLAP ------------------------------------------------------------------------
+
+bool DonaldSH1010Processor::supportsDirectEvent(uint16_t spaceId, uint16_t type) {
+    return spaceId == CLAP_CORE_EVENT_SPACE_ID && (type == CLAP_EVENT_NOTE_ON || type == CLAP_EVENT_NOTE_OFF || type == CLAP_EVENT_NOTE_CHOKE);
+}
+
+void DonaldSH1010Processor::handleDirectEvent(const clap_event_header_t* event, int sampleOffset) {
+    const auto* note = reinterpret_cast<const clap_event_note*>(event);
+    const bool on = event->type == CLAP_EVENT_NOTE_ON;
+    const auto matches = [note](const ClapNote& n) {
+        return n.active && (note->key < 0 || n.key == note->key) && (note->channel < 0 || n.channel == note->channel)
+               && (note->note_id < 0 || n.id == note->note_id);
+    };
+    const auto pushEnd = [this](ClapNote& n) {
+        if (clapNoteEndCount_ < static_cast<int>(clapNoteEnds_.size())) clapNoteEnds_[static_cast<size_t>(clapNoteEndCount_++)] = n;
+        n.active = false;
+    };
+    const auto queue = [&](int16_t channel, int16_t key) {
+        if (clapNoteEventCount_ < static_cast<int>(clapNoteEvents_.size()))
+            clapNoteEvents_[static_cast<size_t>(clapNoteEventCount_++)] = {static_cast<int>(event->time) - sampleOffset, channel, key,
+                                                                            static_cast<float>(note->velocity), on};
+    };
+    if (on) {
+        if (note->key < 0 || note->key > 127) return;
+        const auto channel = static_cast<int16_t>(juce::jlimit(0, 15, static_cast<int>(note->channel)));
+        // A note on a key and channel that still has one: the older ends here.
+        for (auto& n : clapNotes_)
+            if (n.active && n.key == note->key && n.channel == channel) pushEnd(n);
+        synth_.clearNoteModulation(note->key); // a new note begins without the modulation of the one before
+        for (auto& n : clapNotes_)
+            if (!n.active) {
+                n = {note->note_id, note->port_index, channel, note->key, true, true};
+                break;
+            }
+        queue(channel, note->key);
+        return;
+    }
+    // Off or choke: the keys let go (a choke as a key let go: the release is short or long as the panel says).
+    for (auto& n : clapNotes_)
+        if (matches(n) && n.held) {
+            n.held = false;
+            queue(n.channel, n.key);
+        }
+}
+
+void DonaldSH1010Processor::noteModulation(int32_t noteId, int16_t channel, int16_t key, sh1010::NoteTarget target, float amount) noexcept {
+    if (noteId >= 0)
+        for (const auto& n : clapNotes_)
+            if (n.active && n.id == noteId) {
+                synth_.setNoteModulation(n.key, target, amount);
+                return;
+            }
+    if (key >= 0) {
+        synth_.setNoteModulation(key, target, amount);
+        return;
+    }
+    for (const auto& n : clapNotes_) // every note, or every one of a channel
+        if (n.active && (channel < 0 || n.channel == channel)) synth_.setNoteModulation(n.key, target, amount);
+}
+
+void DonaldSH1010Processor::endClapNotes() {
+    for (auto& n : clapNotes_) {
+        if (!n.active || n.held || synth_.keySounding(n.key)) continue;
+        if (clapNoteEndCount_ >= static_cast<int>(clapNoteEnds_.size())) break; // told in a later block
+        clapNoteEnds_[static_cast<size_t>(clapNoteEndCount_++)] = n;
+        n.active = false;
+        if (std::none_of(clapNotes_.begin(), clapNotes_.end(), [&](const ClapNote& other) { return other.active && other.key == n.key; }))
+            synth_.clearNoteModulation(n.key);
+    }
+}
+
+void DonaldSH1010Processor::addOutboundEventsToQueue(const clap_output_events* out, const juce::MidiBuffer& midi, int sampleOffset) {
+    // What the sequencer and the arpeggio played, as the wrapper would send it ...
+    for (const auto meta : midi) {
+        const auto message = meta.getMessage();
+        const int size = message.getRawDataSize();
+        if (size != 2 && size != 3) continue;
+        clap_event_midi event{};
+        event.header.size = sizeof(clap_event_midi);
+        event.header.type = CLAP_EVENT_MIDI;
+        event.header.time = static_cast<uint32_t>(meta.samplePosition + sampleOffset);
+        event.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+        std::memcpy(event.data, message.getRawData(), static_cast<size_t>(size));
+        out->try_push(out, &event.header);
+    }
+    // ... then the notes that have ended, at the block's last sample.
+    for (int i = 0; i < clapNoteEndCount_; ++i) {
+        const auto& n = clapNoteEnds_[static_cast<size_t>(i)];
+        clap_event_note event{};
+        event.header.size = sizeof(clap_event_note);
+        event.header.type = CLAP_EVENT_NOTE_END;
+        event.header.time = static_cast<uint32_t>(sampleOffset + juce::jmax(0, lastBlockSamples_ - 1));
+        event.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+        event.note_id = n.id;
+        event.port_index = n.port;
+        event.channel = n.channel;
+        event.key = n.key;
+        out->try_push(out, &event.header);
+    }
+    clapNoteEndCount_ = 0;
+}
+
+bool DonaldSH1010Processor::voiceInfoGet(clap_voice_info* info) {
+    info->voice_count = static_cast<uint32_t>(sh1010::cal::kVoices);
+    info->voice_capacity = static_cast<uint32_t>(sh1010::cal::kVoices);
+    info->flags = CLAP_VOICE_INFO_SUPPORTS_OVERLAPPING_NOTES;
+    return true;
 }
 
 bool DonaldSH1010Processor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -407,6 +519,14 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         wheelModSent_ = mod;
         handleMidi(juce::MidiMessage::controllerEvent(1, 1, juce::jlimit(0, 127, juce::roundToInt(mod * 127.0f))));
     }
+    // CLAP's notes, which came with their ids, join the others here.
+    for (int i = 0; i < clapNoteEventCount_; ++i) {
+        const auto& e = clapNoteEvents_[static_cast<size_t>(i)];
+        const int at = juce::jlimit(0, juce::jmax(0, numSamples - 1), e.time);
+        midi.addEvent(e.on ? juce::MidiMessage::noteOn(e.channel + 1, e.key, e.velocity) : juce::MidiMessage::noteOff(e.channel + 1, e.key, e.velocity), at);
+    }
+    clapNoteEventCount_ = 0;
+    lastBlockSamples_ = numSamples;
     if (numSamples > 0) keyboardState.processNextMidiBuffer(midi, 0, numSamples, true); // an empty block leaves the keys for the next
 
     {
@@ -525,6 +645,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         midiOutNotes_.reset();
     }
     midi.swapWith(midiOut_);
+    endClapNotes();
 
     // While loading, the button is REST: it has stored its rest by now and comes up again.
     if (synth_.cpu().keyTransposeButton() && synth_.cpu().seq() == sh1010::Cpu::Seq::Load) releaseKeyTranspose_.store(true, std::memory_order_relaxed);

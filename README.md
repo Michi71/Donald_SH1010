@@ -17,12 +17,13 @@ inspiration. "Donald SH1010" is a working title.
 and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
 as the clock, an arpeggio and a 100-step sequencer. With everything else
 switched off, that is what sounds. Around it: unison, up to eight voices and
-chord memory, MPE, voices that drift apart as analogue ones do; a second
-oscillator with hard sync and a ring modulator; a wave oscillator with four
-sets of computed waveforms; band pass, high pass and notch besides the low
-pass, 12 dB slope, filter FM, saturating stages; a second LFO, a third
-envelope and a modulation matrix of four rows; a step editor with slide,
-gate length, velocity, ratchet and chance per step; drive, doubling,
+chord memory, MPE and CLAP's modulation per note, voices that drift apart
+as analogue ones do; a second oscillator with hard sync and a ring
+modulator; a wave oscillator with four sets of computed waveforms; band
+pass, high pass and notch besides the low pass, 12 dB slope, filter FM,
+saturating stages; a second LFO, a third envelope and a modulation matrix
+of four rows; a step editor with slide, gate length, velocity, ratchet and
+chance per step; drive, doubling,
 phaser or flanger, chorus and ensemble, delay and reverb; Scala tunings; 64
 patch and pattern slots with 60 factory patches; sequencer and arpeggio in
 poly mode with chords to a step; recording into the sequence that plays,
@@ -375,6 +376,15 @@ it is heard until it is switched in or turned up.
   through AT > VCF and AT > VCA, controller 74 moves the cutoff by three
   octaves each way. In poly mode every key has its own; otherwise the last
   key's channel counts.
+- **CLAP modulation:** in a CLAP host (Bitwig Studio, for one) thirteen
+  parameters can be modulated without being moved, as a whole or for each
+  note alone: VCF FREQ, RES and ENV, PULSE WIDTH, the four levels of the
+  source mixer, the levels of VCO 2 and the wave oscillator, the wave
+  position, TUNE and SATURATE. In poly mode each note's modulation goes to
+  its own voice; in mono, unison and chord mode to the voice while that note
+  sounds. The notes the sequencer and the arpeggio play take none of it. The
+  plug-in tells the host when a note has rung out, so that its modulators
+  can end with it.
 - **TUNING** in the title bar loads a scale file of the Scala format
   (`.scl`). Middle C is the scale's first degree and keeps its pitch;
   keyboard mappings (`.kbm`) and MTS are not read. The scale is kept with

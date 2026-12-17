@@ -10,6 +10,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <clap-juce-extensions/clap-juce-extensions.h>
+
 #include <sh1010/synth.h>
 
 namespace sh1010plug {
@@ -195,6 +197,51 @@ inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParame
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
+// Not in the SH-101: the parameters a CLAP host may modulate, as a whole (monophonic) or for one note alone
+// (polyphonic), with the engine's target of each. The modulation is added to the value and never stored.
+struct Modulatable {
+    const char* id;
+    sh1010::NoteTarget target;
+};
+inline constexpr Modulatable kModulatable[] = {
+    {id::vcfFreq, sh1010::NoteTarget::Cutoff},          {id::vcfRes, sh1010::NoteTarget::Resonance},
+    {id::vcfEnv, sh1010::NoteTarget::VcfEnv},           {id::pulseWidth, sh1010::NoteTarget::PulseWidth},
+    {id::mixPulse, sh1010::NoteTarget::PulseLevel},     {id::mixSaw, sh1010::NoteTarget::SawLevel},
+    {id::mixSub, sh1010::NoteTarget::SubLevel},         {id::mixNoise, sh1010::NoteTarget::NoiseLevel},
+    {id::vco2Level, sh1010::NoteTarget::Vco2Level},     {id::waveLevel, sh1010::NoteTarget::WaveLevel},
+    {id::wavePosition, sh1010::NoteTarget::WavePosition}, {id::tune, sh1010::NoteTarget::Tune},
+    {id::vcfSaturation, sh1010::NoteTarget::Saturation},
+};
+static_assert(std::size(kModulatable) == sh1010::kNoteTargets);
+
+// Where the modulation of one note goes: the processor, on the audio thread.
+struct NoteModulationSink {
+    virtual ~NoteModulationSink() = default;
+    virtual void noteModulation(int32_t noteId, int16_t channel, int16_t key, sh1010::NoteTarget target, float amount) noexcept = 0;
+};
+
+class ModulatableParameter final : public juce::AudioParameterFloat, public clap_juce_extensions::clap_juce_parameter_capabilities {
+  public:
+    ModulatableParameter(const juce::ParameterID& parameterId, const juce::String& name, juce::NormalisableRange<float> range, float def,
+                         const juce::AudioParameterFloatAttributes& attributes, sh1010::NoteTarget target)
+        : juce::AudioParameterFloat(parameterId, name, range, def, attributes), target_(target) {}
+
+    bool supportsMonophonicModulation() override { return true; }
+    bool supportsPolyphonicModulation() override { return true; }
+    void applyMonophonicModulation(double amount) override { monophonic_.store(static_cast<float>(amount), std::memory_order_relaxed); }
+    void applyPolyphonicModulation(int32_t noteId, int16_t /*port*/, int16_t channel, int16_t key, double amount) override {
+        if (auto* sink = sink_.load(std::memory_order_acquire)) sink->noteModulation(noteId, channel, key, target_, static_cast<float>(amount));
+    }
+
+    float monophonic() const noexcept { return monophonic_.load(std::memory_order_relaxed); }
+    void setSink(NoteModulationSink* sink) noexcept { sink_.store(sink, std::memory_order_release); }
+
+  private:
+    sh1010::NoteTarget target_;
+    std::atomic<float> monophonic_{0.0f};
+    std::atomic<NoteModulationSink*> sink_{nullptr};
+};
+
 // Steps per quarter note for an index of the clock division parameter.
 double stepsPerBeat(int divisionIndex) noexcept;
 
@@ -301,6 +348,7 @@ class PanelReader {
     std::atomic<float>* drift_;
     std::atomic<float>* vcfSaturation_;
     std::atomic<float>* quality_;
+    std::array<const ModulatableParameter*, sh1010::kNoteTargets> modulatable_{}; // their monophonic modulation
     std::atomic<float>* more_[25]; // filterEnv ... reverbMix, in the order of their ids
     std::atomic<float>* osc_[27];  // vco2Level ... filterType, likewise
 };

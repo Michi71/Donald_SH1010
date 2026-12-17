@@ -2,17 +2,29 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "Parameters.h"
 
+#include <cstring>
+
 namespace sh1010plug {
 
 namespace {
 
 using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
 
+// A float parameter, modulatable by a CLAP host when it is one of kModulatable.
+void floatParameter(Layout& layout, const char* paramId, const char* name, juce::NormalisableRange<float> range, float def,
+                    const juce::AudioParameterFloatAttributes& attributes) {
+    for (const auto& modulatable : kModulatable)
+        if (std::strcmp(modulatable.id, paramId) == 0) {
+            layout.add(std::make_unique<ModulatableParameter>(juce::ParameterID{paramId, 1}, name, range, def, attributes, modulatable.target));
+            return;
+        }
+    layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{paramId, 1}, name, range, def, attributes));
+}
+
 // A slider or knob of the panel: 0..1, shown on the panel's scale of 0 to 10.
 void slider(Layout& layout, const char* paramId, const char* name, float def) {
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{paramId, 1}, name, juce::NormalisableRange<float>(0.0f, 1.0f), def,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(value * 10.0f, 1); })));
+    floatParameter(layout, paramId, name, juce::NormalisableRange<float>(0.0f, 1.0f), def,
+                   juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float value, int) { return juce::String(value * 10.0f, 1); }));
 }
 
 void choice(Layout& layout, const char* paramId, const char* name, const juce::StringArray& choices, int def) {
@@ -64,10 +76,9 @@ Layout createLayout() {
     slider(layout, id::bendVco, "Bender VCO", 0.17f);
     slider(layout, id::bendVcf, "Bender VCF", 0.0f);
     slider(layout, id::lfoMod, "Bender LFO Mod", 0.3f);
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{id::tune, 1}, "Tune", juce::NormalisableRange<float>(-1.0f, 1.0f), 0.0f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(
-            [](float value, int) { return juce::String(juce::roundToInt(value * sh1010::cal::kTuneCents)) + " ct"; })));
+    floatParameter(layout, id::tune, "Tune", juce::NormalisableRange<float>(-1.0f, 1.0f), 0.0f,
+                   juce::AudioParameterFloatAttributes().withStringFromValueFunction(
+                       [](float value, int) { return juce::String(juce::roundToInt(value * sh1010::cal::kTuneCents)) + " ct"; }));
 
     button(layout, id::hold, "Hold");
     button(layout, id::keyTranspose, "Key Transpose");
@@ -261,6 +272,8 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
                                                id::mod3Source,  id::mod3Dest,    id::mod3Amount,   id::mod4Source, id::mod4Dest,   id::mod4Amount,
                                                id::waveLevel,   id::waveSet,     id::wavePosition, id::waveOctave, id::filterType};
     for (size_t i = 0; i < 27; ++i) osc_[i] = state.getRawParameterValue(oscIds[i]);
+    for (const auto& modulatable : kModulatable)
+        modulatable_[static_cast<size_t>(modulatable.target)] = dynamic_cast<const ModulatableParameter*>(state.getParameter(modulatable.id));
 }
 
 void PanelReader::read(sh1010::Panel& panel) const noexcept {
@@ -367,6 +380,26 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.filterType = static_cast<sh1010::FilterType>(juce::jlimit(0, 3, index(osc_[26])));
     panel.drift = drift_->load();
     panel.filterSaturation = vcfSaturation_->load();
+
+    // A CLAP host's monophonic modulation, on top of the values.
+    const auto modulated = [this](sh1010::NoteTarget target, float& value, float low, float high) {
+        if (const auto* parameter = modulatable_[static_cast<size_t>(target)])
+            if (const float amount = parameter->monophonic(); amount != 0.0f) value = juce::jlimit(low, high, value + amount);
+    };
+    using T = sh1010::NoteTarget;
+    modulated(T::Cutoff, panel.cutoff, 0.0f, 1.0f);
+    modulated(T::Resonance, panel.resonance, 0.0f, 1.0f);
+    modulated(T::VcfEnv, panel.vcfEnv, 0.0f, 1.0f);
+    modulated(T::PulseWidth, panel.pulseWidth, 0.0f, 1.0f);
+    modulated(T::PulseLevel, panel.pulseLevel, 0.0f, 1.0f);
+    modulated(T::SawLevel, panel.sawLevel, 0.0f, 1.0f);
+    modulated(T::SubLevel, panel.subLevel, 0.0f, 1.0f);
+    modulated(T::NoiseLevel, panel.noiseLevel, 0.0f, 1.0f);
+    modulated(T::Vco2Level, panel.vco2Level, 0.0f, 1.0f);
+    modulated(T::WaveLevel, panel.waveLevel, 0.0f, 1.0f);
+    modulated(T::WavePosition, panel.wavePosition, 0.0f, 1.0f);
+    modulated(T::Tune, panel.tune, -1.0f, 1.0f);
+    modulated(T::Saturation, panel.filterSaturation, 0.0f, 1.0f);
 }
 
 } // namespace sh1010plug

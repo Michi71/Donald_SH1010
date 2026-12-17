@@ -300,6 +300,8 @@ class Cpu {
     // The keyboard CV as a MIDI note number: key plus the transpose switch.
     // The VCF's key follow uses this alone.
     int note() const { return fromSequencer_ ? sequencerNote_ : clampNote(currentKey_ + 12 * transpose_ + (arpRunning_ ? 12 * arpOctave_ : 0)); }
+    // The key that sounds (without the transpositions), or -1 while the sequencer plays.
+    int key() const { return fromSequencer_ ? -1 : currentKey_; }
     // The velocity of the last key, or of the step that is playing (1..127).
     int velocity() const { return fromSequencer_ ? sequencerVelocity_ : keyVelocity_; }
     // KEY TRANSPOSE, in semitones. The processor adds it to the range data,

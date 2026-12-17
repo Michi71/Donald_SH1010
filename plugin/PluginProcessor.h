@@ -21,10 +21,16 @@
 // Real time: nothing is allocated, freed or locked on the audio thread. A
 // sequence that arrives with a saved state waits behind a spin lock that the
 // audio thread only tries.
-class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::Timer {
+class DonaldSH1010Processor final : public juce::AudioProcessor,
+                                    public clap_juce_extensions::clap_juce_audio_processor_capabilities,
+                                    private sh1010plug::NoteModulationSink,
+                                    private juce::Timer {
   public:
     DonaldSH1010Processor();
-    ~DonaldSH1010Processor() override { stopTimer(); }
+    ~DonaldSH1010Processor() override {
+        stopTimer();
+        setModulationSink(nullptr);
+    }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -133,12 +139,48 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     }
     void handleMidi(const juce::MidiMessage& message);
     PatchValues panelValues() const;
+
+    // CLAP notes (audio thread). A note is kept from its NOTE_ON until the host has been told of its end.
+    struct ClapNote {
+        int32_t id = -1;
+        int16_t port = 0, channel = 0, key = 0;
+        bool active = false, held = false;
+    };
+    static constexpr size_t kClapNotes = 64;
+    std::array<ClapNote, kClapNotes> clapNotes_{};
+    struct ClapNoteEvent { // what came this block, for the MIDI buffer
+        int time;
+        int16_t channel, key;
+        float velocity;
+        bool on;
+    };
+    std::array<ClapNoteEvent, 256> clapNoteEvents_{};
+    int clapNoteEventCount_ = 0;
+    std::array<ClapNote, kClapNotes> clapNoteEnds_{}; // ended in the last block, for addOutboundEventsToQueue
+    int clapNoteEndCount_ = 0, lastBlockSamples_ = 0;
+    void noteModulation(int32_t noteId, int16_t channel, int16_t key, sh1010::NoteTarget target, float amount) noexcept override;
+    void endClapNotes(); // the released notes that no longer sound
+    void setModulationSink(sh1010plug::NoteModulationSink* sink) {
+        for (const auto& modulatable : sh1010plug::kModulatable)
+            if (auto* parameter = dynamic_cast<sh1010plug::ModulatableParameter*>(apvts.getParameter(modulatable.id))) parameter->setSink(sink);
+    }
   public: // the steps as the text a state keeps them in
     static juce::String encodeSteps(const Sequence& sequence);
     static Sequence decodeSteps(const juce::String& steps);
     static Sequence factoryPattern(size_t slot); // empty where there is none
 
     int oversampling() const noexcept { return synth_.oversampling(); } // for the tests
+
+    // ---- CLAP: notes with their ids, modulation per note, and the end of each note ----------
+    // The notes come in CLAP's own form, so that each keeps its id; a host may then modulate the parameters of
+    // sh1010plug::kModulatable for one note alone. When a released note no longer sounds, the host is told.
+    bool supportsNoteDialectClap(bool isInput) override { return isInput; }
+    bool supportsDirectEvent(uint16_t spaceId, uint16_t type) override;
+    void handleDirectEvent(const clap_event_header_t* event, int sampleOffset) override;
+    bool supportsOutboundEvents() override { return true; }
+    void addOutboundEventsToQueue(const clap_output_events* out, const juce::MidiBuffer& midi, int sampleOffset) override;
+    bool supportsVoiceInfo() override { return true; }
+    bool voiceInfoGet(clap_voice_info* info) override;
 
   private:
     // The QUALITY switch: HQ, or HQ while the host renders offline.

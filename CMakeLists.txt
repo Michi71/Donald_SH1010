@@ -115,6 +115,7 @@ endif()
 target_link_libraries(SharedCode
     INTERFACE
     sh1010::engine
+    clap_juce_extensions
     DonaldSH1010Fonts
     juce_audio_utils
     juce_audio_processors

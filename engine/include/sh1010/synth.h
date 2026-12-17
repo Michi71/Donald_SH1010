@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 
@@ -37,6 +38,13 @@ enum class PwmMode : uint8_t { Env, Manual, Lfo };
 enum class VcaMode : uint8_t { Env, Gate };
 // Not in the SH-101: what a row of the modulation matrix takes, and where it sends it.
 enum class ModSource : uint8_t { Off, Env3, Env, Lfo, Lfo2, Velocity, Pressure, ModWheel, Key };
+// Not in the SH-101: what a host may move for one note alone (CLAP's polyphonic modulation), each by the
+// panel's own measure: sliders 0..1, TUNE -1..1.
+enum class NoteTarget : uint8_t {
+    Cutoff, Resonance, VcfEnv, PulseWidth, PulseLevel, SawLevel, SubLevel, NoiseLevel, Vco2Level, WaveLevel, WavePosition, Tune, Saturation
+};
+inline constexpr size_t kNoteTargets = 13;
+
 enum class ModDest : uint8_t { Pitch, Vco2Pitch, PulseWidth, Vco2Level, Cutoff, FilterFm, Level, WavePosition };
 
 // Every control of the front panel. Sliders and knobs are 0..1 as they stand.
@@ -231,6 +239,25 @@ class Synth {
         applyPanel(); // the increments and envelopes in the new rate
     }
     bool highQuality() const { return highQuality_; }
+
+    // Not in the SH-101: modulation for one key alone, added to the panel for the voices that play it (in mono
+    // mode the one voice while that key sounds). It stays until it is set to nothing or cleared.
+    void setNoteModulation(int key, NoteTarget target, float amount) {
+        if (key < 0 || key > 127) return;
+        noteMod_[static_cast<size_t>(key)][static_cast<size_t>(target)] = amount;
+        noteModded_.set(static_cast<size_t>(key));
+    }
+    void clearNoteModulation(int key) {
+        if (key < 0 || key > 127) return;
+        noteMod_[static_cast<size_t>(key)].fill(0.0f);
+        noteModded_.reset(static_cast<size_t>(key));
+    }
+    // Whether a voice still sounds the key, its release included: until then its note has not ended.
+    bool keySounding(int key) const {
+        for (const auto& voice : voices_)
+            if (voice.modKey == key && !voice.idle()) return true;
+        return false;
+    }
 
   private:
     int factor() const { return (sampleRate_ < 88000.0 ? 2 : 1) * (highQuality_ ? 2 : 1); }
@@ -491,6 +518,11 @@ class Synth {
         float wander = 0.0f, wanderTarget = 0.0f;
         int wanderCount = 0;
         uint32_t wanderSeed = 1;
+        // Modulation of its note alone: the key it is taken from (-1: none), what it comes to in the voice's
+        // own measures (see NoteTarget), and where that is moving to.
+        int modKey = -1;
+        std::array<float, kNoteTargets> noteMod{}, noteModTarget{};
+        bool noteModded = false;
         bool gate = false;
         bool glide = false;
         bool retrigger = false;
@@ -544,6 +576,7 @@ class Synth {
         if (pick == nullptr) pick = oldestVoice(false);
         pick->retrigger = pick->gate;
         pick->key = note;
+        pick->modKey = note;
         pick->target = pitch;
         pick->glide = panel.portamentoMode == Cpu::Portamento::On;
         pick->velocity = velocity;
@@ -577,6 +610,7 @@ class Synth {
         if (pick == nullptr) pick = oldestVoice(true);
         pick->retrigger = pick->gate;
         pick->key = -1;
+        pick->modKey = -1; // the sequencer's and the arpeggio's notes are their own
         pick->held = false;
         pick->line = true;
         pick->target = pitch;
@@ -775,6 +809,33 @@ class Synth {
         // The time follows the pot's taper, read as four time constants.
         const double glideSec = cal::kPortamentoMaxSec * cal::taperA(panel.portamentoTime);
         glide_ = glideSec < 1.0e-4 ? 1.0 : 1.0 - std::exp(-4.0 / (glideSec * fs_));
+
+        // Modulation per note, in the voices' own measures: what the panel would give with it, less what it gives.
+        for (auto& voice : voices_) {
+            if (voice.modKey < 0 || !noteModded_.test(static_cast<size_t>(voice.modKey))) {
+                voice.noteModTarget.fill(0.0f);
+                continue;
+            }
+            const auto& by = noteMod_[static_cast<size_t>(voice.modKey)];
+            const auto at = [&](NoteTarget target) { return by[static_cast<size_t>(target)]; };
+            const auto moved = [](float value, float amount) { return std::clamp(value + amount, 0.0f, 1.0f); };
+            auto& to = voice.noteModTarget;
+            to[0] = static_cast<float>(cal::loaded(moved(panel.cutoff, at(NoteTarget::Cutoff)), cal::kVcfFreqLoad) - cal::loaded(panel.cutoff, cal::kVcfFreqLoad))
+                    * cal::kVcfFreqOctaves;
+            to[1] = (std::pow(moved(panel.resonance, at(NoteTarget::Resonance)), cal::kResonanceCurve) - std::pow(panel.resonance, cal::kResonanceCurve)) * cal::kResonanceMax;
+            to[2] = static_cast<float>(cal::loaded(moved(panel.vcfEnv, at(NoteTarget::VcfEnv)), cal::kVcfEnvLoad) - cal::loaded(panel.vcfEnv, cal::kVcfEnvLoad))
+                    * (panel.envFull ? cal::kVcfEnvFullOctaves : cal::kVcfEnvOctaves);
+            to[3] = moved(panel.pulseWidth, at(NoteTarget::PulseWidth)) - panel.pulseWidth;
+            to[4] = (moved(panel.pulseLevel, at(NoteTarget::PulseLevel)) - panel.pulseLevel) * cal::kPulseLevel * cal::kMixerGain;
+            to[5] = (moved(panel.sawLevel, at(NoteTarget::SawLevel)) - panel.sawLevel) * cal::kSawLevel * cal::kMixerGain;
+            to[6] = (moved(panel.subLevel, at(NoteTarget::SubLevel)) - panel.subLevel) * cal::kSubLevel * cal::kMixerGain;
+            to[7] = (moved(panel.noiseLevel, at(NoteTarget::NoiseLevel)) - panel.noiseLevel) * cal::kNoiseLevel * cal::kMixerGain;
+            to[8] = (moved(panel.vco2Level, at(NoteTarget::Vco2Level)) - panel.vco2Level) * cal::kSawLevel * cal::kMixerGain;
+            to[9] = (moved(panel.waveLevel, at(NoteTarget::WaveLevel)) - panel.waveLevel) * cal::kSawLevel * cal::kMixerGain;
+            to[10] = moved(panel.wavePosition, at(NoteTarget::WavePosition)) - panel.wavePosition;
+            to[11] = (std::clamp(panel.tune + at(NoteTarget::Tune), -1.0f, 1.0f) - panel.tune) * cal::kTuneCents * 0.01f;
+            to[12] = (moved(panel.filterSaturation, at(NoteTarget::Saturation)) - std::clamp(panel.filterSaturation, 0.0f, 1.0f)) * cal::kVcfSaturation;
+        }
     }
 
     float white() {
@@ -877,6 +938,7 @@ class Synth {
                 if (assign_ != Assign::Unison) voice.pan = 0.0f;
             }
             voice.channel = lastChannel_;
+            if (on) voice.modKey = cpu_.key();
             voice.glide = cpu_.glide();
             voice.velocity = static_cast<float>(cpu_.velocity()) * (1.0f / 127.0f);
             voice.gate = on && gate;
@@ -1044,6 +1106,18 @@ class Synth {
                 continue;
             }
             const float cv = static_cast<float>(voice.glideCv);
+            // The modulation of its note, glided as the panel's controls are.
+            if (voice.noteModded || (voice.modKey >= 0 && noteModded_.test(static_cast<size_t>(voice.modKey)))) {
+                bool any = false;
+                for (size_t i = 0; i < kNoteTargets; ++i) {
+                    float& value = voice.noteMod[i];
+                    value += (voice.noteModTarget[i] - value) * smooth_;
+                    if (std::abs(value) < 1.0e-7f && voice.noteModTarget[i] == 0.0f) value = 0.0f;
+                    any = any || value != 0.0f;
+                }
+                voice.noteModded = any;
+            }
+            const auto& nm = voice.noteMod;
 
             // Envelope
             if (voice.retrigger) {
@@ -1091,9 +1165,9 @@ class Synth {
             }
 
             // VCO
-            const double semis = static_cast<double>(cv + shift + voice.detune + voice.bend + (tuned_ ? tuningAt(cv) : 0.0f) + toPitch + driftSemis);
+            const double semis = static_cast<double>(cv + shift + voice.detune + voice.bend + (tuned_ ? tuningAt(cv) : 0.0f) + toPitch + driftSemis + nm[11]);
             const double hz = a4Hz_ * std::exp2((semis - 69.0) / 12.0);
-            float depth = width_;
+            float depth = std::clamp(width_ + nm[3], 0.0f, 1.0f);
             if (panel.pwmMode == PwmMode::Lfo) depth *= 0.5f + 0.5f * triangle;
             if (panel.pwmMode == PwmMode::Env) depth *= env;
             depth = std::clamp(depth + 0.5f * mod2 * panel.lfo2Pw + to[static_cast<size_t>(ModDest::PulseWidth)] + drift * voice.spread[kSpreadWidth] * cal::kDriftWidth, 0.0f, 1.0f);
@@ -1101,29 +1175,31 @@ class Synth {
             const Vco::Out vco = voice.vco.process(hz / fs_, width, panel.subMode);
 
             // Source mixer, AC coupled
-            float mix = vco.pulse * level_[0] + vco.saw * level_[1] + vco.sub * level_[2] + hiss * (level_[3] + cal::kFilterHiss);
+            float mix = vco.pulse * std::max(0.0f, level_[0] + nm[4]) + vco.saw * std::max(0.0f, level_[1] + nm[5]) + vco.sub * std::max(0.0f, level_[2] + nm[6])
+                        + hiss * (std::max(0.0f, level_[3] + nm[7]) + cal::kFilterHiss);
             // The second oscillator, and the product of the two. It rests while nothing of it is heard.
-            const float level2 = std::max(0.0f, level_[4] + to[static_cast<size_t>(ModDest::Vco2Level)] * cal::kSawLevel * cal::kMixerGain);
+            const float level2 = std::max(0.0f, level_[4] + nm[8] + to[static_cast<size_t>(ModDest::Vco2Level)] * cal::kSawLevel * cal::kMixerGain);
             if (level2 > 1.0e-6f || level_[5] > 1.0e-6f) {
                 const double semis2 = semis + static_cast<double>(vco2Semis_ + to[static_cast<size_t>(ModDest::Vco2Pitch)] * kMatrixSemis);
                 const float second = voice.vco2.process(a4Hz_ * std::exp2((semis2 - 69.0) / 12.0) / fs_, panel.vco2Wave, panel.vco2Sync && voice.vco.wrapped(), voice.vco.sinceWrap());
                 mix += second * level2 + vco.saw * second * level_[5];
             }
-            if (level_[6] > 1.0e-6f) {
+            if (const float waveLevel = std::max(0.0f, level_[6] + nm[9]); waveLevel > 1.0e-6f) {
                 const double waveHz = hz * std::exp2(static_cast<double>(std::clamp(panel.waveOctave, -2, 2)));
-                mix += voice.wave.process(waveHz / fs_, panel.waveSet, wavePosition_ + to[static_cast<size_t>(ModDest::WavePosition)]) * level_[6];
+                mix += voice.wave.process(waveHz / fs_, panel.waveSet, wavePosition_ + nm[10] + to[static_cast<size_t>(ModDest::WavePosition)]) * waveLevel;
             }
             voice.dc += (mix - voice.dc) * dcCoef_;
             mix -= voice.dc;
 
             // VCF
-            const float octaves = cutoffBase + drift * voice.spread[kSpreadCutoff] * cal::kDriftCutoffOctaves + voice.pressure * panel.pressureToVcf * cal::kPressureVcfOctaves + voice.timbre * cal::kMpeTimbreOctaves
+            const float octaves = cutoffBase + nm[0] + filterEnv * nm[2] + drift * voice.spread[kSpreadCutoff] * cal::kDriftCutoffOctaves + voice.pressure * panel.pressureToVcf * cal::kPressureVcfOctaves + voice.timbre * cal::kMpeTimbreOctaves
                                   + filterEnv * (vcfEnvOct_ + voice.velocity * panel.velToEnv * cal::kVelocityEnvOctaves) + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
                                   + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves + to[static_cast<size_t>(ModDest::Cutoff)] * kMatrixOctaves
                                   + std::max(0.0f, fmOct + to[static_cast<size_t>(ModDest::FilterFm)] * cal::kFilterFmOctaves) * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
                                              + (panel.fmNoise ? hiss : 0.0f));
             const double cutoffHz = std::clamp(static_cast<double>(cal::kVcfFreqZeroHz) * std::exp2(static_cast<double>(octaves)), 2.0, maxHz);
-            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), resonance_, panel.filterTwoPole, panel.filterType, saturation);
+            const float filtered = voice.vcf.process(mix, static_cast<float>(std::tan(kPi * cutoffHz / fs_)), std::max(0.0f, resonance_ + nm[1]), panel.filterTwoPole,
+                                                     panel.filterType, std::max(0.0f, saturation + nm[12]));
 
             // VCA
             voice.gateLevel += ((voice.gate ? 1.0f : 0.0f) - voice.gateLevel) * (voice.gate ? gateAttack_ : gateRelease_);
@@ -1173,6 +1249,8 @@ class Synth {
     PreDecimator preDecimator_, preSideDecimator_; // HQ only
     double sampleRate_ = 0.0;
     bool highQuality_ = false;
+    std::array<std::array<float, kNoteTargets>, 128> noteMod_{}; // modulation by key, see setNoteModulation()
+    std::bitset<128> noteModded_;
     float side_ = 0.0f, sideGain_ = 0.0f;
     bool wasWide_ = false;
     double lfo2Phase_ = 0.0, lfo2Inc_ = 0.0;
