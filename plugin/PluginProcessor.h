@@ -87,6 +87,24 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     juce::String patchFileText() const;
     // Puts such a file into the slot and on the panel; false, changing nothing, when the text is none.
     bool loadPatchFileText(const juce::String& text, int index);
+    // ---- Undo, redo and A/B (message thread) ---------------------------------
+    // Each change of the sound's parameters is a step of the history once the panel has rested from it for
+    // kHistorySettle ticks of the timer: a turn of a knob is one step, so is a patch that was selected. The
+    // history goes back kHistorySteps steps and is not saved with the state.
+    static constexpr int kHistorySteps = 100;
+    static constexpr int kHistorySettle = 20; // at 50 Hz: 0.4 s
+    bool canUndo() const noexcept { return historyIndex_ > 0; }
+    bool canRedo() const noexcept { return historyIndex_ + 1 < history_.size(); }
+    void undo();
+    void redo();
+    // A and B: two versions of the patch to compare. Choosing the other one keeps the panel in the one it
+    // leaves and puts the other on it; at first the other is a copy. Selecting a patch begins anew with A.
+    int compareSide() const noexcept { return compareSide_; } // 0: A, 1: B
+    void compare(int side);
+    void copyToOtherSide(); // the panel into the other version, which stays as it is otherwise
+    // What the timer does: a change that has settled becomes a step.
+    void recordHistory();
+
     void selectPattern(int index); // loads the slot into the sequencer
     void writePattern(int index);  // stores the sequencer's steps in the slot
     // Puts a sequence into the sequencer (a pattern read from a file).
@@ -133,12 +151,22 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     };
 
     void timerCallback() override {
+        recordHistory();
         syncSequencerButton();
         applyMidiControls();
         midiLearn_.apply();
     }
     void handleMidi(const juce::MidiMessage& message);
     PatchValues panelValues() const;
+    void setPanel(const PatchValues& values);
+
+    std::vector<PatchValues> history_;
+    size_t historyIndex_ = 0;
+    PatchValues pending_{}; // the panel as the timer saw it last
+    int settling_ = -1;     // ticks since it changed; negative: nothing waits
+    std::array<PatchValues, 2> compared_{};
+    std::array<bool, 2> compareKept_{};
+    int compareSide_ = 0;
 
     // CLAP notes (audio thread). A note is kept from its NOTE_ON until the host has been told of its end.
     struct ClapNote {

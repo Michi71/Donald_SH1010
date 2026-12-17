@@ -2093,3 +2093,80 @@ TEST_CASE("CLAP: a note keeps its id, takes modulation of its own, and its end i
     CHECK(p.voiceInfoGet(&info));
     CHECK(info.voice_capacity == 8);
 }
+
+TEST_CASE("undo and redo go through the changes of the sound, each once it has settled", "[plugin][history]") {
+    DonaldSH1010Processor p;
+    auto* cutoff = p.apvts.getParameter(sh1010plug::id::vcfFreq);
+    const auto set = [&](float value) { cutoff->setValueNotifyingHost(value); };
+    const auto settle = [&] {
+        for (int i = 0; i <= DonaldSH1010Processor::kHistorySettle; ++i) p.recordHistory();
+    };
+    settle(); // where the history begins
+    const float start = cutoff->getValue();
+    CHECK_FALSE(p.canUndo());
+
+    // A turn of the knob in many small moves: one step.
+    for (float v = 0.2f; v <= 0.3f; v += 0.01f) {
+        set(v);
+        p.recordHistory();
+    }
+    settle();
+    const float turned = cutoff->getValue();
+    set(0.8f);
+    settle();
+    p.undo();
+    CHECK(cutoff->getValue() == Catch::Approx(turned));
+    p.undo();
+    CHECK(cutoff->getValue() == Catch::Approx(start));
+    CHECK_FALSE(p.canUndo());
+    p.redo();
+    p.redo();
+    CHECK(cutoff->getValue() == Catch::Approx(0.8f));
+    CHECK_FALSE(p.canRedo());
+
+    // A change that has not settled yet is undone all the same, and can be redone.
+    set(0.5f);
+    p.recordHistory();
+    p.undo();
+    CHECK(cutoff->getValue() == Catch::Approx(0.8f));
+    CHECK(p.canRedo());
+    // A new change after an undo: what could be redone is gone.
+    set(0.1f);
+    settle();
+    CHECK_FALSE(p.canRedo());
+
+    // A patch selected is a step as well.
+    p.selectPatch(5);
+    settle();
+    const float patch = cutoff->getValue();
+    REQUIRE(patch != Catch::Approx(0.1f));
+    p.undo();
+    CHECK(cutoff->getValue() == Catch::Approx(0.1f));
+    p.redo();
+    CHECK(cutoff->getValue() == Catch::Approx(patch));
+}
+
+TEST_CASE("A and B keep two versions of the patch to compare", "[plugin][history]") {
+    DonaldSH1010Processor p;
+    auto* cutoff = p.apvts.getParameter(sh1010plug::id::vcfFreq);
+    cutoff->setValueNotifyingHost(0.3f);
+    CHECK(p.compareSide() == 0);
+    p.compare(1); // B begins as a copy of A
+    CHECK(p.compareSide() == 1);
+    CHECK(cutoff->getValue() == Catch::Approx(0.3f));
+    cutoff->setValueNotifyingHost(0.7f);
+    p.compare(0);
+    CHECK(cutoff->getValue() == Catch::Approx(0.3f));
+    p.compare(1);
+    CHECK(cutoff->getValue() == Catch::Approx(0.7f));
+    p.copyToOtherSide(); // B into A
+    p.compare(0);
+    CHECK(cutoff->getValue() == Catch::Approx(0.7f));
+    // A patch selected begins anew with A, and B as a copy of it.
+    p.compare(1);
+    p.selectPatch(3);
+    CHECK(p.compareSide() == 0);
+    const float patch = cutoff->getValue();
+    p.compare(1);
+    CHECK(cutoff->getValue() == Catch::Approx(patch));
+}

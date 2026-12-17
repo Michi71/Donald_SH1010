@@ -251,12 +251,30 @@ void DonaldSH1010Panel::buildTitle() {
     writePattern_.onClick = [this] { processor_.writePattern(patternSlot_.getSelectedId() - 1); };
     put(writePattern_, 62);
 
+    // The history of the sound, and the two versions to compare
+    x += 10;
+    undo_.setTooltip("Undo the last change of the sound (Cmd/Ctrl+Z)");
+    undo_.onClick = [this] { processor_.undo(); };
+    put(undo_, 52);
+    redo_.setTooltip("Redo what was undone (Cmd/Ctrl+Shift+Z)");
+    redo_.onClick = [this] { processor_.redo(); };
+    put(redo_, 52);
+    x += 4;
+    for (auto* side : {&sideA_, &sideB_}) {
+        const int index = side == &sideA_ ? 0 : 1;
+        side->setTooltip("Compare two versions of the patch: " + juce::String(index == 0 ? "A" : "B")
+                         + ". MENU copies the panel into the other one.");
+        side->setColour(juce::TextButton::buttonOnColourId, colour::accent);
+        side->onClick = [this, index] { processor_.compare(index); };
+        put(*side, 28);
+    }
+
     loadPatch_.setTooltip("Load a patch or pattern file of the Roland SH-01A (.PRM), or a MIDI file onto the sequencer's steps");
     loadPatch_.setBounds(kWidth - kMargin - 104, y, 104, height);
     loadPatch_.onClick = [this] { loadPatch(); };
     addAndMakeVisible(loadPatch_);
     loadTuning_.setTooltip("Microtuning: load a scale file of the Scala format (.scl), or return to equal temperament");
-    loadTuning_.setBounds(kWidth - kMargin - 104 - 8 - 230, y, 230, height);
+    loadTuning_.setBounds(kWidth - kMargin - 104 - 8 - 166, y, 166, height);
     loadTuning_.onClick = [this] { chooseTuning(); };
     addAndMakeVisible(loadTuning_);
 }
@@ -554,6 +572,8 @@ void DonaldSH1010Panel::showPatchMenu() {
     menu.addSeparator();
     menu.addItem(4, "Save the panel as a patch file ...");
     menu.addItem(5, "Load a patch file into " + DonaldSH1010Processor::slotName(slot) + " ...");
+    menu.addSeparator();
+    menu.addItem(6, juce::String("Copy the panel to ") + (processor_.compareSide() == 0 ? "B" : "A"));
     const juce::Component::SafePointer<DonaldSH1010Panel> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(patchMenu_), [this, safe, slot](int choice) {
         if (safe == nullptr) return;
@@ -587,6 +607,8 @@ void DonaldSH1010Panel::showPatchMenu() {
                                            if (!file.withFileExtension("sh1010").replaceWithText(processor_.patchFileText()))
                                                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Patch", file.getFileName() + " could not be written.");
                                        });
+        } else if (choice == 6) {
+            processor_.copyToOtherSide();
         } else if (choice == 5) {
             patchChooser_ = std::make_unique<juce::FileChooser>("Load a patch file", juce::File(), "*.sh1010");
             patchChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -776,6 +798,10 @@ void DonaldSH1010Panel::showMidiMenu(const juce::String& paramId, juce::Componen
 }
 
 void DonaldSH1010Panel::timerCallback() {
+    undo_.setEnabled(processor_.canUndo());
+    redo_.setEnabled(processor_.canRedo());
+    sideA_.setToggleState(processor_.compareSide() == 0, juce::dontSendNotification);
+    sideB_.setToggleState(processor_.compareSide() == 1, juce::dontSendNotification);
     {
         juce::String learning;
         if (const auto id = processor_.midiLearn().learning(); id.isNotEmpty())
@@ -838,8 +864,10 @@ juce::PropertiesFile::Options settingsOptions() {
 
 } // namespace
 
-DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p) : AudioProcessorEditor(&p), panel_(p), settings_(settingsOptions()) {
+DonaldSH1010Editor::DonaldSH1010Editor(DonaldSH1010Processor& p)
+    : AudioProcessorEditor(&p), processor_(p), panel_(p), settings_(settingsOptions()) {
     panel_.onSizeMenu = [this] { showSizeMenu(); };
+    setWantsKeyboardFocus(true);
     addAndMakeVisible(panel_);
     setResizable(true, true);
     setResizeLimits(juce::roundToInt(kWidth * kMinScale), juce::roundToInt(kHeight * kMinScale), juce::roundToInt(kWidth * kMaxScale),
@@ -853,6 +881,15 @@ float DonaldSH1010Editor::scale() const noexcept { return static_cast<float>(get
 void DonaldSH1010Editor::setScale(float scale) {
     scale = juce::jlimit(kMinScale, kMaxScale, scale);
     setSize(juce::roundToInt(kWidth * scale), juce::roundToInt(kHeight * scale));
+}
+
+bool DonaldSH1010Editor::keyPressed(const juce::KeyPress& key) {
+    if (key.getKeyCode() != 'Z' || !key.getModifiers().isCommandDown()) return false;
+    if (key.getModifiers().isShiftDown())
+        processor_.redo();
+    else
+        processor_.undo();
+    return true;
 }
 
 void DonaldSH1010Editor::resized() {

@@ -191,7 +191,15 @@ instrument described above.
 - **MENU** beside the patch: rename the selected patch (the host can do so
   too), set it or all 64 back to what the instrument came with, save the
   panel as a patch file (`.sh1010`, the parameters by name) and load such a
-  file into the selected slot.
+  file into the selected slot, or copy the panel into the other version of
+  A/B.
+- **UNDO** and **REDO** (also Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z) go back and
+  forth through the changes of the sound: a turn of a knob is one step, once
+  the panel has rested from it for less than half a second, and so is a
+  patch selected. The last 100 steps are kept while the plug-in is open.
+- **A** and **B:** two versions of the patch to compare. Choosing the other
+  one keeps the panel in the one it leaves; at first it is a copy. Selecting
+  a patch begins anew with A.
 - **ASSIGN:** mono, unison (four detuned voices on the key), poly (four
   voices; the keys go to the voices directly, HOLD sustains) and chord
   (voices 2 to 4, each with its switch and its distance from the key in

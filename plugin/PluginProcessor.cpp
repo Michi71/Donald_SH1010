@@ -121,9 +121,79 @@ void DonaldSH1010Processor::selectPatch(int index) {
         values = patches_[static_cast<size_t>(index)];
     }
     currentPatch_.store(index, std::memory_order_relaxed);
+    compareKept_ = {};
+    compareSide_ = 0;
+    setPanel(values);
+}
+
+void DonaldSH1010Processor::setPanel(const PatchValues& values) {
     for (size_t i = 0; i < values.size(); ++i)
-        if (auto* parameter = apvts.getParameter(sh1010plug::kPatchParameters[i]))
-            parameter->setValueNotifyingHost(parameter->convertTo0to1(values[i]));
+        if (auto* parameter = apvts.getParameter(sh1010plug::kPatchParameters[i])) {
+            const float normalised = parameter->convertTo0to1(values[i]);
+            if (!juce::exactlyEqual(parameter->getValue(), normalised)) parameter->setValueNotifyingHost(normalised);
+        }
+}
+
+// ---- Undo, redo and A/B ------------------------------------------------------------
+
+void DonaldSH1010Processor::recordHistory() {
+    const auto now = panelValues();
+    if (history_.empty()) { // the first state is where the history begins
+        history_.push_back(now);
+        historyIndex_ = 0;
+        pending_ = now;
+        return;
+    }
+    if (now != pending_) { // still moving
+        pending_ = now;
+        settling_ = 0;
+        return;
+    }
+    if (settling_ < 0 || ++settling_ < kHistorySettle) return;
+    settling_ = -1;
+    if (now == history_[historyIndex_]) return; // back where it was
+    history_.resize(historyIndex_ + 1);         // what could be redone is gone
+    history_.push_back(now);
+    if (history_.size() > static_cast<size_t>(kHistorySteps) + 1) history_.erase(history_.begin());
+    historyIndex_ = history_.size() - 1;
+}
+
+void DonaldSH1010Processor::undo() {
+    recordHistory(); // a change still settling counts first
+    if (settling_ >= 0) { // it has not settled: take it as a step now
+        settling_ = kHistorySettle - 1;
+        recordHistory();
+    }
+    if (!canUndo()) return;
+    setPanel(history_[--historyIndex_]);
+    pending_ = history_[historyIndex_];
+    settling_ = -1;
+}
+
+void DonaldSH1010Processor::redo() {
+    if (!canRedo()) return;
+    setPanel(history_[++historyIndex_]);
+    pending_ = history_[historyIndex_];
+    settling_ = -1;
+}
+
+void DonaldSH1010Processor::compare(int side) {
+    side = juce::jlimit(0, 1, side);
+    if (side == compareSide_) return;
+    compared_[static_cast<size_t>(compareSide_)] = panelValues();
+    compareKept_[static_cast<size_t>(compareSide_)] = true;
+    if (!compareKept_[static_cast<size_t>(side)]) {
+        compared_[static_cast<size_t>(side)] = compared_[static_cast<size_t>(compareSide_)];
+        compareKept_[static_cast<size_t>(side)] = true;
+    }
+    compareSide_ = side;
+    setPanel(compared_[static_cast<size_t>(side)]);
+}
+
+void DonaldSH1010Processor::copyToOtherSide() {
+    const auto other = static_cast<size_t>(1 - compareSide_);
+    compared_[other] = panelValues();
+    compareKept_[other] = true;
 }
 
 void DonaldSH1010Processor::writePatch(int index) {

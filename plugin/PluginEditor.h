@@ -83,6 +83,7 @@ class DonaldSH1010Panel final : public juce::Component, private juce::Timer {
     // The title bar: the memory, the tuning and the file import.
     juce::ComboBox patchSlot_, patternSlot_;
     juce::TextButton writePatch_{"WRITE"}, patchMenu_{"MENU"}, writePattern_{"WRITE"}, loadPatch_{"LOAD FILE"}, loadTuning_{"TUNING"};
+    juce::TextButton undo_{"UNDO"}, redo_{"REDO"}, sideA_{"A"}, sideB_{"B"};
     std::unique_ptr<juce::FileChooser> patchChooser_;
     juce::String tuningShown_;
     int memoryRevision_ = -1;
@@ -109,6 +110,7 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor {
     explicit DonaldSH1010Editor(DonaldSH1010Processor&);
 
     void resized() override;
+    bool keyPressed(const juce::KeyPress& key) override; // undo and redo
 
     float scale() const noexcept;
     void setScale(float scale); // within the limits of the window
@@ -121,6 +123,7 @@ class DonaldSH1010Editor final : public juce::AudioProcessorEditor {
     void showLayer(int index) { panel_.showLayer(index); }
 
   private:
+    DonaldSH1010Processor& processor_;
     DonaldSH1010Panel panel_;
     juce::PropertiesFile settings_;
 
