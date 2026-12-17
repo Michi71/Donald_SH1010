@@ -2014,3 +2014,39 @@ TEST_CASE("modulation per note reaches the filter, and a key sounds until its re
     for (int i = 0; i < 100 && synth.keySounding(57); ++i) render(synth, 0.1);
     CHECK(!synth.keySounding(57)); // within ten seconds
 }
+
+// ---- Beyond the SH-101: linear FM ---------------------------------------------------
+
+TEST_CASE("the second oscillator moves the first one's frequency, by its knob and by the envelope", "[voice][modern]") {
+    // A sine a fifth up modulating the saw at 220 Hz: sidebands appear at 220 + 329.6 Hz and beyond.
+    const auto play = [](float fm, float fmEnv, int interval, double seconds) {
+        auto synth = plainSynth();
+        synth.panel.vco2Wave = Vco2Wave::Sine;
+        synth.panel.vco2Interval = interval;
+        synth.panel.vco2Fm = fm;
+        synth.panel.vco2FmEnv = fmEnv;
+        synth.panel.decay = 0.4f;
+        synth.panel.sustain = 0.0f;
+        synth.noteOn(57);
+        render(synth, seconds);
+        return render(synth, 0.5);
+    };
+    const double sideband = 220.0 + 220.0 * std::exp2(7.0 / 12.0);
+    const auto plain = play(0.0f, 0.0f, 7, 0.2), moved = play(0.6f, 0.0f, 7, 0.2);
+    CHECK(tone(plain, sideband) < 1.0e-3f * tone(plain, 220.0)); // none without it
+    CHECK(tone(moved, sideband) > 0.05f * tone(moved, 220.0));
+    CHECK(rms(moved) < 2.0f * rms(plain)); // within bounds
+
+    // An octave up, at a depth below 1: the spectrum stays on the key's harmonics.
+    const auto octave = play(0.55f, 0.0f, 12, 0.2); // a depth of 0.9: the frequency swings by 90 % of itself
+    CHECK(tone(octave, 330.0) < 1.0e-3f * tone(octave, 220.0));
+    const auto still = play(0.0f, 0.0f, 12, 0.2);
+    std::vector<float> difference(octave.size());
+    for (size_t i = 0; i < octave.size(); ++i) difference[i] = octave[i] - still[i];
+    CHECK(rms(difference) > 0.1f * rms(still)); // but another sound
+
+    // By the envelope: the sideband is there at the start and fades as the envelope falls.
+    const auto early = play(0.0f, 0.8f, 7, 0.0), late = play(0.0f, 0.8f, 7, 3.0);
+    CHECK(tone(early, sideband) > 0.05f * tone(early, 220.0));
+    CHECK(tone(late, sideband) < 1.0e-2f * tone(late, 220.0));
+}

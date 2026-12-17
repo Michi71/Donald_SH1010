@@ -206,6 +206,8 @@ Layout createLayout() {
     slider(layout, id::drift, "Drift", 0.0f);
     slider(layout, id::vcfSaturation, "VCF Saturation", 0.0f);
     choice(layout, id::quality, "Quality", {"Normal", "HQ", "HQ Offline"}, 2);
+    slider(layout, id::vco2Fm, "VCO 2 > VCO 1 FM", 0.0f);
+    slider(layout, id::vco2FmEnv, "VCO 2 > VCO 1 FM Env", 0.0f);
     return layout;
 }
 
@@ -260,7 +262,8 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       arpOctaves_(state.getRawParameterValue(id::arpOctaves)), shuffle_(state.getRawParameterValue(id::shuffle)),
       gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)),
       drift_(state.getRawParameterValue(id::drift)), vcfSaturation_(state.getRawParameterValue(id::vcfSaturation)),
-      quality_(state.getRawParameterValue(id::quality)) {
+      quality_(state.getRawParameterValue(id::quality)), vco2Fm_(state.getRawParameterValue(id::vco2Fm)),
+      vco2FmEnv_(state.getRawParameterValue(id::vco2FmEnv)) {
     static constexpr const char* ids[25] = {id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease, id::lfo2Rate,
                                             id::lfo2Wave,  id::lfo2Vco,      id::lfo2Vcf,     id::lfo2Pw,        id::highPass,      id::unisonWidth,
                                             id::chorus,    id::delayTime,    id::delaySync,   id::delayFeedback, id::delayMix,      id::mpe,
@@ -380,6 +383,8 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.filterType = static_cast<sh1010::FilterType>(juce::jlimit(0, 3, index(osc_[26])));
     panel.drift = drift_->load();
     panel.filterSaturation = vcfSaturation_->load();
+    panel.vco2Fm = vco2Fm_->load();
+    panel.vco2FmEnv = vco2FmEnv_->load();
 
     // A CLAP host's monophonic modulation, on top of the values.
     const auto modulated = [this](sh1010::NoteTarget target, float& value, float low, float high) {

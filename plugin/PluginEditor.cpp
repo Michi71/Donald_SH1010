@@ -458,6 +458,8 @@ void DonaldSH1010Panel::buildLayers() {
     place(knob(id::vco2Interval, "INTERVAL", true), kKnob);
     place(knob(id::vco2Fine, "FINE", true), kKnob);
     place(toggle(id::vco2Sync, "SYNC"), kButton);
+    place(knob(id::vco2Fm, "FM"), kKnob);
+    place(knob(id::vco2FmEnv, "FM ENV"), kKnob);
     endSection();
     beginSection("SOURCE MIXER");
     place(fader(id::vco2Level, "VCO 2"), kFader + 10);

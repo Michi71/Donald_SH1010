@@ -157,6 +157,10 @@ struct Panel {
     float drift = 0.0f; // 0..1, nothing at the bottom
     // Beyond the SH-101: the filter's four stages limit as their OTAs would when driven hard (see vcf.h).
     float filterSaturation = 0.0f; // 0..1, linear at the bottom as in the measurements
+    // Beyond the SH-101: the second oscillator moves the first one's frequency (linear FM), by a depth of its own
+    // and by the envelope.
+    float vco2Fm = 0.0f;    // 0..1
+    float vco2FmEnv = 0.0f; // 0..1, added by the envelope
 };
 
 // Halves the sample rate: a windowed-sinc low-pass at a quarter of the input
@@ -522,6 +526,7 @@ class Synth {
         // own measures (see NoteTarget), and where that is moving to.
         int modKey = -1;
         std::array<float, kNoteTargets> noteMod{}, noteModTarget{};
+        float fmLast = 0.0f; // the second oscillator's last sample, for the FM
         bool noteModded = false;
         bool gate = false;
         bool glide = false;
@@ -791,6 +796,7 @@ class Synth {
         levelTarget_[5] = panel.ringLevel * cal::kSawLevel * cal::kMixerGain;
         levelTarget_[6] = panel.waveLevel * cal::kSawLevel * cal::kMixerGain;
         vco2Semis_ = static_cast<float>(std::clamp(panel.vco2Interval, -24, 24)) + std::clamp(panel.vco2Fine, -1.0f, 1.0f);
+        fmOn_ = panel.vco2Fm > 1.0e-4f || panel.vco2FmEnv > 1.0e-4f;
 
         vcoModSemis_ = static_cast<float>(cal::taperA(panel.vcoMod)) * cal::kVcoModSemis;
         if (panel.vcoModSnap) vcoModSemis_ = std::round(vcoModSemis_);
@@ -1172,17 +1178,27 @@ class Synth {
             if (panel.pwmMode == PwmMode::Env) depth *= env;
             depth = std::clamp(depth + 0.5f * mod2 * panel.lfo2Pw + to[static_cast<size_t>(ModDest::PulseWidth)] + drift * voice.spread[kSpreadWidth] * cal::kDriftWidth, 0.0f, 1.0f);
             const float width = 0.5f - (0.5f - cal::kMinPulseWidth) * depth;
-            const Vco::Out vco = voice.vco.process(hz / fs_, width, panel.subMode);
+            // Linear FM: the second oscillator's last sample moves the frequency itself, in proportion to it,
+            // so that the pitch stays where it is while the depth is below 1; beyond that the frequency stops at
+            // nothing for part of the period (not through zero) and the tone rises.
+            double increment = hz / fs_;
+            const bool fm = fmOn_;
+            if (fm) {
+                const float depth = std::clamp(panel.vco2Fm + panel.vco2FmEnv * env, 0.0f, 1.0f);
+                increment *= std::max(1.0e-6, 1.0 + static_cast<double>(cal::kVcoFmIndex * depth * depth * voice.fmLast));
+            }
+            const Vco::Out vco = voice.vco.process(increment, width, panel.subMode);
 
             // Source mixer, AC coupled
             float mix = vco.pulse * std::max(0.0f, level_[0] + nm[4]) + vco.saw * std::max(0.0f, level_[1] + nm[5]) + vco.sub * std::max(0.0f, level_[2] + nm[6])
                         + hiss * (std::max(0.0f, level_[3] + nm[7]) + cal::kFilterHiss);
             // The second oscillator, and the product of the two. It rests while nothing of it is heard.
             const float level2 = std::max(0.0f, level_[4] + nm[8] + to[static_cast<size_t>(ModDest::Vco2Level)] * cal::kSawLevel * cal::kMixerGain);
-            if (level2 > 1.0e-6f || level_[5] > 1.0e-6f) {
+            if (level2 > 1.0e-6f || level_[5] > 1.0e-6f || fm) {
                 const double semis2 = semis + static_cast<double>(vco2Semis_ + to[static_cast<size_t>(ModDest::Vco2Pitch)] * kMatrixSemis);
                 const float second = voice.vco2.process(a4Hz_ * std::exp2((semis2 - 69.0) / 12.0) / fs_, panel.vco2Wave, panel.vco2Sync && voice.vco.wrapped(), voice.vco.sinceWrap());
                 mix += second * level2 + vco.saw * second * level_[5];
+                voice.fmLast = second;
             }
             if (const float waveLevel = std::max(0.0f, level_[6] + nm[9]); waveLevel > 1.0e-6f) {
                 const double waveHz = hz * std::exp2(static_cast<double>(std::clamp(panel.waveOctave, -2, 2)));
@@ -1249,6 +1265,7 @@ class Synth {
     PreDecimator preDecimator_, preSideDecimator_; // HQ only
     double sampleRate_ = 0.0;
     bool highQuality_ = false;
+    bool fmOn_ = false; // the second oscillator moves the first
     std::array<std::array<float, kNoteTargets>, 128> noteMod_{}; // modulation by key, see setNoteModulation()
     std::bitset<128> noteModded_;
     float side_ = 0.0f, sideGain_ = 0.0f;

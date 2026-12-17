@@ -167,6 +167,9 @@ inline constexpr const char* drift = "drift";
 inline constexpr const char* vcfSaturation = "vcfSaturation";
 // Not in the SH-101: the voices at twice the rate again (not part of a patch)
 inline constexpr const char* quality = "quality";
+// Not in the SH-101: linear FM of the first oscillator by the second
+inline constexpr const char* vco2Fm = "vco2Fm";
+inline constexpr const char* vco2FmEnv = "vco2FmEnv";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -191,7 +194,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::mod1Source, id::mod1Dest, id::mod1Amount, id::mod2Source, id::mod2Dest, id::mod2Amount,
     id::mod3Source, id::mod3Dest, id::mod3Amount, id::mod4Source, id::mod4Dest, id::mod4Amount,
     id::waveLevel, id::waveSet, id::wavePosition, id::waveOctave, id::filterType,
-    id::drift, id::vcfSaturation,
+    id::drift, id::vcfSaturation, id::vco2Fm, id::vco2FmEnv,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -348,6 +351,8 @@ class PanelReader {
     std::atomic<float>* drift_;
     std::atomic<float>* vcfSaturation_;
     std::atomic<float>* quality_;
+    std::atomic<float>* vco2Fm_;
+    std::atomic<float>* vco2FmEnv_;
     std::array<const ModulatableParameter*, sh1010::kNoteTargets> modulatable_{}; // their monophonic modulation
     std::atomic<float>* more_[25]; // filterEnv ... reverbMix, in the order of their ids
     std::atomic<float>* osc_[27];  // vco2Level ... filterType, likewise

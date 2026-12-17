@@ -18,14 +18,13 @@ and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
 as the clock, an arpeggio and a 100-step sequencer. With everything else
 switched off, that is what sounds. Around it: unison, up to eight voices and
 chord memory, MPE and CLAP's modulation per note, voices that drift apart
-as analogue ones do; a second oscillator with hard sync and a ring
-modulator; a wave oscillator with four sets of computed waveforms; band
+as analogue ones do; a second oscillator with hard sync, a ring modulator
+and linear FM; a wave oscillator with four sets of computed waveforms; band
 pass, high pass and notch besides the low pass, 12 dB slope, filter FM,
 saturating stages; a second LFO, a third envelope and a modulation matrix
 of four rows; a step editor with slide, gate length, velocity, ratchet and
-chance per step; drive, doubling,
-phaser or flanger, chorus and ensemble, delay and reverb; Scala tunings; 64
-patch and pattern slots with 60 factory patches; sequencer and arpeggio in
+chance per step; drive, doubling, phaser or flanger, chorus and ensemble,
+delay and reverb; Scala tunings; 64 patch and pattern slots with 60 factory patches; sequencer and arpeggio in
 poly mode with chords to a step; recording into the sequence that plays,
 the sequence as a MIDI file by drag and drop and a MIDI file onto the
 steps, a MIDI output for sequencer and arpeggio; a window that can be
@@ -315,8 +314,17 @@ it is heard until it is switched in or turned up.
   semitones, FINE a semitone each way), with its level in the source mixer.
   With SYNC it starts its period anew whenever the first one does, so that
   its pitch shapes the sound instead of the note. RING is the product of the
-  first oscillator's sawtooth and the second oscillator. At no level and no
-  RING the oscillator rests and the sound is as without it.
+  first oscillator's sawtooth and the second oscillator. **FM** lets the
+  second oscillator move the first one's frequency (linear FM): the
+  frequency swings by up to three times itself at the top of the knob, which
+  works by its square. Below a swing of the frequency itself the pitch stays
+  on the key; beyond it the first oscillator stops for part of the period
+  (it does not run through zero) and the tone grows harder and rises. **FM
+  ENV** adds the envelope's depth, so that the overtones of a struck sound
+  can die away with it. A sine at a whole interval (0, 12, 19, 24) keeps the
+  spectrum on the key's harmonics; other intervals give bells and metal. At
+  no level, no RING and no FM the oscillator rests and the sound is as
+  without it.
 - **ENVELOPE 3** and the **MATRIX:** four rows, each from a source (the third
   envelope, the envelope, the LFOs, velocity, aftertouch, the modulation
   wheel, the key) to a destination (pitch, VCO 2's pitch, pulse width, VCO

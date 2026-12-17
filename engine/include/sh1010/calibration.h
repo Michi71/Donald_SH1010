@@ -244,6 +244,11 @@ inline constexpr float kGateReleaseSec = 0.004f;
 // about 1.3 at each period; at this figure such a step is already slewed.
 inline constexpr float kVcfSaturation = 1.0f;
 
+// Linear FM of the first oscillator by the second at the top of its knob: the
+// modulation index, by which the second oscillator's swing of 1 multiplies
+// the frequency. The knob works by its square.
+inline constexpr float kVcoFmIndex = 3.0f;
+
 // DRIFT at its top: how far the parts of one voice may stand from those of
 // the next (each voice keeps its own offsets, drawn once), and how far the
 // pitch of every voice wanders slowly about its place. The first voice is
