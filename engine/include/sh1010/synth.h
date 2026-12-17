@@ -144,6 +144,9 @@ struct Panel {
     float wavePosition = 0.0f; // 0..1 through the set's waveforms
     int waveOctave = 0;        // -2..2 from the first oscillator
     FilterType filterType = FilterType::LowPass;
+    // Beyond the SH-101: the voices are not alike, as the parts of an analogue instrument are not. Each has
+    // its own tuning, cutoff, envelope times and pulse width a little off, and its pitch wanders slowly.
+    float drift = 0.0f; // 0..1, nothing at the bottom
 };
 
 // Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
@@ -200,12 +203,17 @@ class Synth {
         dcCoef_ = coefficient(1.0 / (2.0 * kPi * 5.0));
         gateAttack_ = coefficient(cal::kGateAttackSec);
         gateRelease_ = coefficient(cal::kGateReleaseSec);
+        wanderCoef_ = coefficient(cal::kDriftWanderSec);
+        wanderStep_ = static_cast<float>(cal::kDriftWanderStepSec * fs_);
         reset();
     }
 
     void reset() {
         cpu_.reset();
-        for (auto& voice : voices_) voice = Voice{};
+        for (size_t i = 0; i < voices_.size(); ++i) {
+            voices_[i] = Voice{};
+            seedSpread(voices_[i], i);
+        }
         decimator_.reset();
         lfoPhase_ = 0.0;
         extPhase_ = 0.0;
@@ -417,6 +425,12 @@ class Synth {
         float pan = 0.0f;    // -1..1, the unison's place between the channels
         size_t channel = 0;  // MPE: the MIDI channel of its key
         float bend = 0.0f, pressure = 0.0f, timbre = 0.0f; // ... and what that channel says, smoothed
+        // DRIFT: the voice's own offsets of tuning, cutoff, envelope times and pulse width, -1..1 ...
+        std::array<float, 4> spread{};
+        // ... and the slow wander of its pitch, -1..1, towards a target that changes now and then.
+        float wander = 0.0f, wanderTarget = 0.0f;
+        int wanderCount = 0;
+        uint32_t wanderSeed = 1;
         bool gate = false;
         bool glide = false;
         bool retrigger = false;
@@ -430,6 +444,32 @@ class Synth {
     };
 
     float coefficient(double seconds) const { return static_cast<float>(1.0 - std::exp(-1.0 / (seconds * fs_))); }
+
+    enum Spread : size_t { kSpreadPitch, kSpreadCutoff, kSpreadEnv, kSpreadWidth };
+
+    // DRIFT: every voice draws its offsets once, the same each time, so that a patch sounds alike from one
+    // load to the next. The first voice is the reference and keeps none.
+    static uint32_t nextRandom(uint32_t& seed) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        return seed;
+    }
+    static float uniform(uint32_t& seed) { return static_cast<float>(nextRandom(seed) >> 8) * (2.0f / 16777215.0f) - 1.0f; }
+    static void seedSpread(Voice& voice, size_t index) {
+        uint32_t seed = 0x2545F491u * static_cast<uint32_t>(index + 1);
+        for (int i = 0; i < 4; ++i) nextRandom(seed); // away from the plain multiples
+        for (float& offset : voice.spread) offset = index == 0 ? 0.0f : uniform(seed);
+        voice.wanderSeed = seed | 1u;
+    }
+    // The next step of a voice's wander: a new target, now and then, which the pitch follows slowly.
+    void wander(Voice& voice) {
+        if (--voice.wanderCount <= 0) {
+            voice.wanderTarget = uniform(voice.wanderSeed);
+            voice.wanderCount = static_cast<int>(wanderStep_ * (0.5f + 0.5f * (uniform(voice.wanderSeed) + 1.0f))); // a half to one and a half times the step
+        }
+        voice.wander += (voice.wanderTarget - voice.wander) * wanderCoef_;
+    }
 
     // ---- Poly mode: the keys go to the voices directly.
     void polyOn(int note, float velocity) {
@@ -614,9 +654,11 @@ class Synth {
         const double lfoHz = lfoSync_ ? lfoSyncHz_ : cal::kLfoMinHz + (lfoMax - cal::kLfoMinHz) * cal::taperA(panel.lfoRate);
         lfoInc_ = lfoHz / fs_;
         extInc_ = extHz_ / fs_;
+        const float drift = std::clamp(panel.drift, 0.0f, 1.0f);
         for (auto& voice : voices_) {
-            voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_);
-            voice.env2.set(panel.filterAttack, panel.filterDecay, panel.filterSustain, panel.filterRelease, fs_);
+            const double times = 1.0 + static_cast<double>(drift * voice.spread[kSpreadEnv] * cal::kDriftEnvTime);
+            voice.env.set(panel.attack, panel.decay, panel.sustain, panel.release, fs_, times);
+            voice.env2.set(panel.filterAttack, panel.filterDecay, panel.filterSustain, panel.filterRelease, fs_, times);
         }
         // The matrix: only rows that do something count, and the third envelope runs only if one of them asks for it.
         matrixOn_ = env3On_ = false;
@@ -626,7 +668,9 @@ class Synth {
                 env3On_ = env3On_ || row.source == ModSource::Env3;
             }
         if (env3On_)
-            for (auto& voice : voices_) voice.env3.set(panel.env3Attack, panel.env3Decay, panel.env3Sustain, panel.env3Release, fs_);
+            for (auto& voice : voices_)
+                voice.env3.set(panel.env3Attack, panel.env3Decay, panel.env3Sustain, panel.env3Release, fs_,
+                               1.0 + static_cast<double>(drift * voice.spread[kSpreadEnv] * cal::kDriftEnvTime));
         lfo2Inc_ = (cal::kLfoMinHz + (cal::kLfoMaxHz - cal::kLfoMinHz) * cal::taperA(panel.lfo2Rate)) / fs_;
         highPassCoef_ = panel.highPass > 0.0f ? coefficient(1.0 / (2.0 * kPi * 20.0 * std::exp2(7.0 * static_cast<double>(panel.highPass)))) : 0.0f;
         // The overdrive works on the sum of the voices: with it the width closes.
@@ -924,6 +968,7 @@ class Synth {
         const float fmOct = panel.fmAmount * panel.fmAmount * cal::kFilterFmOctaves;
         const double maxHz = std::min(0.45 * fs_, 28000.0);
         const bool lfoGate = panel.gateTrig == Cpu::GateTrig::Lfo;
+        const float drift = std::clamp(panel.drift, 0.0f, 1.0f);
         float sum = 0.0f, side = 0.0f;
         for (auto& voice : voices_) {
             // Keyboard CV and portamento (in double: a slow glide moves by
@@ -976,13 +1021,20 @@ class Synth {
             }
             const float toPitch = to[static_cast<size_t>(ModDest::Pitch)] * kMatrixSemis;
 
+            // DRIFT: the voice's own tuning and the slow wander of its pitch, in semitones.
+            float driftSemis = 0.0f;
+            if (drift > 0.0f) {
+                wander(voice);
+                driftSemis = drift * (voice.spread[kSpreadPitch] * cal::kDriftCents + voice.wander * cal::kDriftWanderCents) * 0.01f;
+            }
+
             // VCO
-            const double semis = static_cast<double>(cv + shift + voice.detune + voice.bend + (tuned_ ? tuningAt(cv) : 0.0f) + toPitch);
+            const double semis = static_cast<double>(cv + shift + voice.detune + voice.bend + (tuned_ ? tuningAt(cv) : 0.0f) + toPitch + driftSemis);
             const double hz = a4Hz_ * std::exp2((semis - 69.0) / 12.0);
             float depth = width_;
             if (panel.pwmMode == PwmMode::Lfo) depth *= 0.5f + 0.5f * triangle;
             if (panel.pwmMode == PwmMode::Env) depth *= env;
-            depth = std::clamp(depth + 0.5f * mod2 * panel.lfo2Pw + to[static_cast<size_t>(ModDest::PulseWidth)], 0.0f, 1.0f);
+            depth = std::clamp(depth + 0.5f * mod2 * panel.lfo2Pw + to[static_cast<size_t>(ModDest::PulseWidth)] + drift * voice.spread[kSpreadWidth] * cal::kDriftWidth, 0.0f, 1.0f);
             const float width = 0.5f - (0.5f - cal::kMinPulseWidth) * depth;
             const Vco::Out vco = voice.vco.process(hz / fs_, width, panel.subMode);
 
@@ -1003,7 +1055,7 @@ class Synth {
             mix -= voice.dc;
 
             // VCF
-            const float octaves = cutoffBase + voice.pressure * panel.pressureToVcf * cal::kPressureVcfOctaves + voice.timbre * cal::kMpeTimbreOctaves
+            const float octaves = cutoffBase + drift * voice.spread[kSpreadCutoff] * cal::kDriftCutoffOctaves + voice.pressure * panel.pressureToVcf * cal::kPressureVcfOctaves + voice.timbre * cal::kMpeTimbreOctaves
                                   + filterEnv * (vcfEnvOct_ + voice.velocity * panel.velToEnv * cal::kVelocityEnvOctaves) + panel.vcfKybd * (cv - static_cast<float>(cal::kKeyFollowZero)) / 12.0f
                                   + voice.velocity * panel.velToVcf * cal::kVelocityVcfOctaves + to[static_cast<size_t>(ModDest::Cutoff)] * kMatrixOctaves
                                   + std::max(0.0f, fmOct + to[static_cast<size_t>(ModDest::FilterFm)] * cal::kFilterFmOctaves) * ((panel.fmPulse ? vco.pulse : 0.0f) + (panel.fmSaw ? vco.saw : 0.0f) + (panel.fmSub ? vco.sub : 0.0f)
@@ -1105,6 +1157,7 @@ class Synth {
     float vcoModSemis_ = 0.0f, vcfModOct_ = 0.0f, vcfEnvOct_ = 0.0f;
     float leverVcoSemis_ = 0.0f, leverVcfOct_ = 0.0f, bendVcfOct_ = 0.0f;
 
+    float wanderCoef_ = 1.0f, wanderStep_ = 1.0f; // DRIFT: the wander's smoothing, and its step in samples
     float smooth_ = 1.0f, dcCoef_ = 0.0f, gateAttack_ = 1.0f, gateRelease_ = 1.0f;
     float cutoffTarget_ = 0.0f, cutoff_ = 0.0f;
     float resonanceTarget_ = 0.0f, resonance_ = 0.0f;

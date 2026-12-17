@@ -21,12 +21,14 @@ class Envelope {
         gate_ = false;
     }
 
-    // The four sliders, 0..1, and the rate the envelope runs at.
-    void set(float attack, float decay, float sustain, float release, double sampleRate) {
+    // The four sliders, 0..1, and the rate the envelope runs at. timeScale
+    // stretches all three times (not in the SH-101: the spread of the parts
+    // from one voice to the next, see Panel::drift).
+    void set(float attack, float decay, float sustain, float release, double sampleRate, double timeScale = 1.0) {
         // Time constant of the capacitor through the slider and its series
         // resistor (see calibration.h).
-        const auto tau = [](float travel, double seriesOhms) {
-            return (seriesOhms + cal::kEnvPotOhms * cal::taperA(travel)) * cal::kEnvCapFarad;
+        const auto tau = [timeScale](float travel, double seriesOhms) {
+            return (seriesOhms + cal::kEnvPotOhms * cal::taperA(travel)) * cal::kEnvCapFarad * timeScale;
         };
         attack_ = 1.0 - std::exp(-1.0 / (tau(attack, cal::kAttackSeriesOhms) * sampleRate));
         decay_ = 1.0 - std::exp(-1.0 / (tau(decay, cal::kDecaySeriesOhms) * sampleRate));

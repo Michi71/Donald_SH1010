@@ -334,6 +334,9 @@ void DonaldSH1010Panel::buildLayers() {
     beginSection("POLY");
     place(knob(id::polyVoices, "VOICES", true), kKnob);
     endSection();
+    beginSection("ANALOG");
+    place(knob(id::drift, "DRIFT"), kKnob);
+    endSection();
     beginSection("CHORD");
     static constexpr const char* chordOn[] = {id::chord2, id::chord3, id::chord4};
     static constexpr const char* chordShift[] = {id::chordShift2, id::chordShift3, id::chordShift4};

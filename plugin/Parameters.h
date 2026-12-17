@@ -159,6 +159,8 @@ inline constexpr const char* waveSet = "waveSet";
 inline constexpr const char* wavePosition = "wavePosition";
 inline constexpr const char* waveOctave = "waveOctave";
 inline constexpr const char* filterType = "filterType";
+// Not in the SH-101: the voices a little unlike each other
+inline constexpr const char* drift = "drift";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -183,6 +185,7 @@ inline constexpr const char* kPatchParameters[] = {
     id::mod1Source, id::mod1Dest, id::mod1Amount, id::mod2Source, id::mod2Dest, id::mod2Amount,
     id::mod3Source, id::mod3Dest, id::mod3Amount, id::mod4Source, id::mod4Dest, id::mod4Amount,
     id::waveLevel, id::waveSet, id::wavePosition, id::waveOctave, id::filterType,
+    id::drift,
 };
 inline constexpr int kPatchParameterCount = static_cast<int>(sizeof(kPatchParameters) / sizeof(kPatchParameters[0]));
 
@@ -290,6 +293,7 @@ class PanelReader {
     std::atomic<float>* shuffle_;
     std::atomic<float>* gateLength_;
     std::atomic<float>* tempo_;
+    std::atomic<float>* drift_;
     std::atomic<float>* more_[25]; // filterEnv ... reverbMix, in the order of their ids
     std::atomic<float>* osc_[27];  // vco2Level ... filterType, likewise
 };

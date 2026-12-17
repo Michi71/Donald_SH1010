@@ -239,4 +239,16 @@ inline constexpr float kMpeBendSemis = 48.0f;
 inline constexpr float kGateAttackSec = 0.001f;
 inline constexpr float kGateReleaseSec = 0.004f;
 
+// DRIFT at its top: how far the parts of one voice may stand from those of
+// the next (each voice keeps its own offsets, drawn once), and how far the
+// pitch of every voice wanders slowly about its place. The first voice is
+// the reference: it keeps no offsets, it only wanders.
+inline constexpr float kDriftCents = 6.0f;         // tuning, each way
+inline constexpr float kDriftWanderCents = 3.0f;   // the slow wander of the pitch, each way
+inline constexpr float kDriftWanderSec = 0.8f;     // its time constant ...
+inline constexpr float kDriftWanderStepSec = 0.9f; // ... and how often, on average, it takes a new direction
+inline constexpr float kDriftCutoffOctaves = 0.15f; // the cutoff, each way
+inline constexpr float kDriftEnvTime = 0.12f;      // the envelopes' times, as a part, each way
+inline constexpr float kDriftWidth = 0.06f;        // the pulse width's depth, each way
+
 } // namespace sh1010::cal

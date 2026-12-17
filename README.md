@@ -17,11 +17,12 @@ inspiration. "Donald SH1010" is a working title.
 and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
 as the clock, an arpeggio and a 100-step sequencer. With everything else
 switched off, that is what sounds. Around it: unison, up to eight voices and
-chord memory, MPE; a second oscillator with hard sync and a ring modulator;
-a wave oscillator with four sets of computed waveforms; band pass, high pass
-and notch besides the low pass, 12 dB slope, filter FM; a second LFO, a
-third envelope and a modulation matrix of four rows; a step editor with
-slide, gate length, velocity, ratchet and chance per step; drive, doubling,
+chord memory, MPE, voices that drift apart as analogue ones do; a second
+oscillator with hard sync and a ring modulator; a wave oscillator with four
+sets of computed waveforms; band pass, high pass and notch besides the low
+pass, 12 dB slope, filter FM; a second LFO, a third envelope and a
+modulation matrix of four rows; a step editor with slide, gate length,
+velocity, ratchet and chance per step; drive, doubling,
 phaser or flanger, chorus and ensemble, delay and reverb; Scala tunings; 64
 patch and pattern slots with 60 factory patches; sequencer and arpeggio in
 poly mode with chords to a step; recording into the sequence that plays,
@@ -301,6 +302,13 @@ it is heard until it is switched in or turned up.
 - **UNI WIDTH:** the unison's voices spread between left and right. The
   overdrive works on the sum of the voices, so the width closes as DRIVE
   comes up.
+- **ANALOG / DRIFT:** the voices are no longer alike, as the parts of an
+  analogue instrument are not. At the top every voice has its own tuning (up
+  to 6 cents either way), cutoff (0.15 octaves), envelope times (12 %) and
+  pulse width, and the pitch of every voice wanders slowly, up to 3 cents
+  either way. The offsets are drawn once and are the same at every start;
+  the first voice, the one of mono mode, keeps none and only wanders. Heard
+  most in poly, unison and chord mode.
 - **VCO 2:** a second oscillator on a layer of its own: a sawtooth, a
   square or a sine, up to two octaves either way of the first (INTERVAL in
   semitones, FINE a semitone each way), with its level in the source mixer.

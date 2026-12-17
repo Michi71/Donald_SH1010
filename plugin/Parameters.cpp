@@ -192,6 +192,7 @@ Layout createLayout() {
     choice(layout, id::filterType, "Filter Type", {"Low Pass", "Band Pass", "High Pass", "Notch"}, 0);
     button(layout, id::seqRecord, "Sequencer Record");
     button(layout, id::midiOut, "MIDI Out");
+    slider(layout, id::drift, "Drift", 0.0f);
     return layout;
 }
 
@@ -244,7 +245,8 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       velToEnv_(state.getRawParameterValue(id::velToEnv)), polyVoices_(state.getRawParameterValue(id::polyVoices)),
       unisonVoices_(state.getRawParameterValue(id::unisonVoices)), unisonDetune_(state.getRawParameterValue(id::unisonDetune)),
       arpOctaves_(state.getRawParameterValue(id::arpOctaves)), shuffle_(state.getRawParameterValue(id::shuffle)),
-      gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)) {
+      gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)),
+      drift_(state.getRawParameterValue(id::drift)) {
     static constexpr const char* ids[25] = {id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease, id::lfo2Rate,
                                             id::lfo2Wave,  id::lfo2Vco,      id::lfo2Vcf,     id::lfo2Pw,        id::highPass,      id::unisonWidth,
                                             id::chorus,    id::delayTime,    id::delaySync,   id::delayFeedback, id::delayMix,      id::mpe,
@@ -360,6 +362,7 @@ void PanelReader::read(sh1010::Panel& panel) const noexcept {
     panel.wavePosition = osc_[24]->load();
     panel.waveOctave = juce::roundToInt(osc_[25]->load());
     panel.filterType = static_cast<sh1010::FilterType>(juce::jlimit(0, 3, index(osc_[26])));
+    panel.drift = drift_->load();
 }
 
 } // namespace sh1010plug

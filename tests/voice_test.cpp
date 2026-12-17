@@ -1772,3 +1772,82 @@ TEST_CASE("loading in poly mode: keys held together are one step", "[sequencer][
     CHECK(mono.cpu().step(1).note == 64);
     CHECK(mono.cpu().step(1).chord == std::array<uint8_t, 3>{0, 0, 0});
 }
+
+// ---- Beyond the SH-101: drift ----------------------------------------------------
+
+TEST_CASE("drift gives every voice of poly mode its own tuning, the same each time", "[voice][modern]") {
+    // The same key on the voices one after another: poly mode takes the one silent longest.
+    const auto pitches = [](float drift) {
+        auto synth = plainSynth();
+        synth.panel.assign = Assign::Poly;
+        synth.panel.polyVoices = 4;
+        synth.panel.drift = drift;
+        render(synth, 0.01);
+        std::vector<double> cents;
+        for (int voice = 0; voice < 4; ++voice) {
+            synth.noteOn(57);
+            cents.push_back(100.0 * semitones(frequency(render(synth, 0.5)), 220.0));
+            synth.noteOff(57);
+            render(synth, 0.05);
+        }
+        return cents;
+    };
+    for (const double cents : pitches(0.0f)) CHECK(cents == Approx(0.0).margin(0.2));
+    const auto drifting = pitches(1.0f);
+    const auto [low, high] = std::minmax_element(drifting.begin(), drifting.end());
+    CHECK(*high - *low > 2.0); // the voices are apart ...
+    for (const double cents : drifting) CHECK(std::abs(cents) < cal::kDriftCents + cal::kDriftWanderCents + 0.5); // ... but not far
+    CHECK(pitches(1.0f) == drifting); // and alike from one start to the next
+}
+
+TEST_CASE("drift lets the pitch of the first voice wander slowly about its place", "[voice][modern]") {
+    auto synth = plainSynth();
+    synth.panel.drift = 1.0f;
+    render(synth, 0.01);
+    synth.noteOn(57);
+    double low = 1.0e9, high = -1.0e9;
+    for (int second = 0; second < 8; ++second) {
+        const double cents = 100.0 * semitones(frequency(render(synth, 0.5)), 220.0);
+        low = std::min(low, cents);
+        high = std::max(high, cents);
+    }
+    CHECK(high - low > 0.5);                                // it moves ...
+    CHECK(std::max(-low, high) < cal::kDriftWanderCents + 0.3); // ... within its reach, with no offset of its own
+}
+
+TEST_CASE("drift spreads the cutoff and the envelope times of the voices", "[voice][modern]") {
+    // A filter closed half way, so that its cutoff shows in the level, and an envelope with a slow attack.
+    const auto levels = [](float drift) {
+        auto synth = plainSynth();
+        synth.panel.assign = Assign::Poly;
+        synth.panel.polyVoices = 4;
+        synth.panel.cutoff = 0.5f;
+        synth.panel.vcaMode = VcaMode::Env;
+        synth.panel.attack = 0.5f;
+        synth.panel.drift = drift;
+        render(synth, 0.01);
+        synth.noteOn(57); // the first note after a start meets the controls still settling: it is not counted
+        render(synth, 0.5);
+        synth.noteOff(57);
+        render(synth, 3.0);
+        std::vector<float> early, late;
+        for (int voice = 0; voice < 4; ++voice) {
+            synth.noteOn(57);
+            early.push_back(rms(render(synth, 0.05)));
+            render(synth, 2.0);
+            late.push_back(rms(render(synth, 0.5)));
+            synth.noteOff(57);
+            render(synth, 3.0);
+        }
+        return std::pair{early, late};
+    };
+    const auto spread = [](const std::vector<float>& x) {
+        const auto [low, high] = std::minmax_element(x.begin(), x.end());
+        return 20.0 * std::log10(*high / *low);
+    };
+    const auto still = levels(0.0f), drifting = levels(1.0f);
+    CHECK(spread(still.first) < 0.2); // what the phase of the oscillator makes of an attack
+    CHECK(spread(still.second) < 0.05);
+    CHECK(spread(drifting.first) > 0.6); // the attack is faster on some voices (1.1 dB) ...
+    CHECK(spread(drifting.second) > 0.6); // ... and the cutoff stands higher on some (1.5 dB)
+}
