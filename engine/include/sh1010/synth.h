@@ -151,11 +151,15 @@ struct Panel {
     float filterSaturation = 0.0f; // 0..1, linear at the bottom as in the measurements
 };
 
-// Halves the sample rate: a 95-tap windowed-sinc low-pass at a quarter of the
-// input rate (Blackman-Harris, stop band below -90 dB).
-class Decimator {
+// Halves the sample rate: a windowed-sinc low-pass at a quarter of the input
+// rate (Blackman-Harris). With 95 taps, the last stage, its stop band lies
+// below -90 dB. In the HQ mode a shorter one comes before it, from four times
+// the rate to twice: there only what would fold into the audible band below
+// the final rate's half must go, and the second stage takes the rest.
+template <int Taps, int Mask>
+class HalvingFilter {
   public:
-    Decimator() {
+    HalvingFilter() {
         const double pi = 3.14159265358979323846;
         double sum = 0.0;
         for (int n = 0; n < kTaps; ++n) {
@@ -186,12 +190,16 @@ class Decimator {
     }
 
   private:
-    static constexpr int kTaps = 95;
-    static constexpr int kMask = 127;
+    static constexpr int kTaps = Taps;
+    static constexpr int kMask = Mask;
+    static_assert(Mask + 1 >= Taps && ((Mask + 1) & Mask) == 0);
     std::array<float, kTaps> taps_{};
     std::array<float, kMask + 1> history_{};
     int pos_ = 0;
 };
+
+using Decimator = HalvingFilter<95, 127>;
+using PreDecimator = HalvingFilter<47, 63>;
 
 class Synth {
   public:
@@ -199,16 +207,44 @@ class Synth {
 
     void prepare(double sampleRate) {
         WaveTables::get(); // made here, not when the first note needs them
-        oversampling_ = sampleRate < 88000.0 ? 2 : 1;
-        fs_ = sampleRate * oversampling_;
+        sampleRate_ = sampleRate;
+        oversampling_ = factor();
+        setRate();
+        reset();
+    }
+
+    // Not in the SH-101: the HQ mode runs the voices at twice the rate again (four times at 44.1 and 48 kHz,
+    // twice at 88.2 and 96 kHz, where they otherwise run at the output's rate). What the voices make above
+    // the audible band then folds back less: the saturating filter, the drive, the ring modulator, hard
+    // sync and fast filter FM. It may change while notes sound; they go on.
+    void setHighQuality(bool high) {
+        if (high == highQuality_) return;
+        highQuality_ = high;
+        if (sampleRate_ <= 0.0) return; // prepare() comes yet
+        oversampling_ = factor();
+        setRate();
+        decimator_.reset();
+        sideDecimator_.reset();
+        preDecimator_.reset();
+        preSideDecimator_.reset();
+        noiseTick_ = 0;
+        applyPanel(); // the increments and envelopes in the new rate
+    }
+    bool highQuality() const { return highQuality_; }
+
+  private:
+    int factor() const { return (sampleRate_ < 88000.0 ? 2 : 1) * (highQuality_ ? 2 : 1); }
+    void setRate() {
+        fs_ = sampleRate_ * oversampling_;
         smooth_ = coefficient(0.005);
         dcCoef_ = coefficient(1.0 / (2.0 * kPi * 5.0));
         gateAttack_ = coefficient(cal::kGateAttackSec);
         gateRelease_ = coefficient(cal::kGateReleaseSec);
         wanderCoef_ = coefficient(cal::kDriftWanderSec);
         wanderStep_ = static_cast<float>(cal::kDriftWanderStepSec * fs_);
-        reset();
     }
+
+  public:
 
     void reset() {
         cpu_.reset();
@@ -217,6 +253,10 @@ class Synth {
             seedSpread(voices_[i], i);
         }
         decimator_.reset();
+        sideDecimator_.reset();
+        preDecimator_.reset();
+        preSideDecimator_.reset();
+        noiseTick_ = 0;
         lfoPhase_ = 0.0;
         extPhase_ = 0.0;
         clockHigh_ = false;
@@ -351,9 +391,27 @@ class Synth {
         applyPanel();
         lineEventCount_ = 0;
         const bool wide = side != nullptr && sideGain_ > 0.0f;
-        if (wide && !wasWide_) sideDecimator_.reset();
+        if (wide && !wasWide_) {
+            sideDecimator_.reset();
+            preSideDecimator_.reset();
+        }
         wasWide_ = wide;
-        if (oversampling_ == 2) {
+        if (oversampling_ == 4) {
+            for (int i = 0; i < numSamples; ++i) {
+                renderSample_ = i;
+                float main[4], sides[4];
+                for (int j = 0; j < 4; ++j) {
+                    main[j] = tick();
+                    sides[j] = side_;
+                }
+                const float a = preDecimator_.process(main[0], main[1]);
+                out[i] = decimator_.process(a, preDecimator_.process(main[2], main[3]));
+                if (wide) {
+                    const float b = preSideDecimator_.process(sides[0], sides[1]);
+                    side[i] = sideDecimator_.process(b, preSideDecimator_.process(sides[2], sides[3]));
+                }
+            }
+        } else if (oversampling_ == 2) {
             for (int i = 0; i < numSamples; ++i) {
                 renderSample_ = i;
                 const float first = tick();
@@ -920,8 +978,9 @@ class Synth {
 
         const float phase = static_cast<float>(lfoPhase_);
         float triangle = phase < 0.5f ? 4.0f * phase - 1.0f : 3.0f - 4.0f * phase;
-        // The noise is made at the output's rate: every second sample of the doubled one.
-        if (oversampling_ == 1 || (noiseTick_ ^= 1u) != 0) hiss_ = noise();
+        // The noise is made at the output's rate: on the first of every two or four samples.
+        if (noiseTick_ == 0) hiss_ = noise();
+        if (++noiseTick_ >= static_cast<uint32_t>(oversampling_)) noiseTick_ = 0;
         const float hiss = hiss_;
         float mod = triangle;
         switch (panel.lfoWave) {
@@ -1111,6 +1170,9 @@ class Synth {
     Cpu cpu_;
     std::array<Voice, kVoices> voices_{};
     Decimator decimator_, sideDecimator_;
+    PreDecimator preDecimator_, preSideDecimator_; // HQ only
+    double sampleRate_ = 0.0;
+    bool highQuality_ = false;
     float side_ = 0.0f, sideGain_ = 0.0f;
     bool wasWide_ = false;
     double lfo2Phase_ = 0.0, lfo2Inc_ = 0.0;

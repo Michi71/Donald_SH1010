@@ -346,6 +346,9 @@ void DonaldSH1010Panel::buildLayers() {
         place(knob(chordShift[i], "SHIFT", true), kKnob);
     }
     endSection();
+    beginSection("QUALITY");
+    place(slide(id::quality, "OVERSAMPLING", {"NORMAL", "HQ", "HQ OFFLINE"}), 110);
+    endSection();
     beginSection("MASTER TUNE");
     place(number(id::masterTune, "A4"), 110);
     endSection(rest());

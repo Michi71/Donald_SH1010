@@ -194,6 +194,7 @@ Layout createLayout() {
     button(layout, id::midiOut, "MIDI Out");
     slider(layout, id::drift, "Drift", 0.0f);
     slider(layout, id::vcfSaturation, "VCF Saturation", 0.0f);
+    choice(layout, id::quality, "Quality", {"Normal", "HQ", "HQ Offline"}, 2);
     return layout;
 }
 
@@ -247,7 +248,8 @@ PanelReader::PanelReader(juce::AudioProcessorValueTreeState& state)
       unisonVoices_(state.getRawParameterValue(id::unisonVoices)), unisonDetune_(state.getRawParameterValue(id::unisonDetune)),
       arpOctaves_(state.getRawParameterValue(id::arpOctaves)), shuffle_(state.getRawParameterValue(id::shuffle)),
       gateLength_(state.getRawParameterValue(id::gateLength)), tempo_(state.getRawParameterValue(id::tempo)),
-      drift_(state.getRawParameterValue(id::drift)), vcfSaturation_(state.getRawParameterValue(id::vcfSaturation)) {
+      drift_(state.getRawParameterValue(id::drift)), vcfSaturation_(state.getRawParameterValue(id::vcfSaturation)),
+      quality_(state.getRawParameterValue(id::quality)) {
     static constexpr const char* ids[25] = {id::filterEnv, id::filterAttack, id::filterDecay, id::filterSustain, id::filterRelease, id::lfo2Rate,
                                             id::lfo2Wave,  id::lfo2Vco,      id::lfo2Vcf,     id::lfo2Pw,        id::highPass,      id::unisonWidth,
                                             id::chorus,    id::delayTime,    id::delaySync,   id::delayFeedback, id::delayMix,      id::mpe,

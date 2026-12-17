@@ -163,6 +163,8 @@ inline constexpr const char* filterType = "filterType";
 inline constexpr const char* drift = "drift";
 // Not in the SH-101: the filter's stages saturate
 inline constexpr const char* vcfSaturation = "vcfSaturation";
+// Not in the SH-101: the voices at twice the rate again (not part of a patch)
+inline constexpr const char* quality = "quality";
 } // namespace id
 
 // The parameters a patch holds: the sound, without what belongs to the
@@ -207,6 +209,7 @@ class PanelReader {
     explicit PanelReader(juce::AudioProcessorValueTreeState& state);
     void read(sh1010::Panel& panel) const noexcept;
     int clockSource() const noexcept { return static_cast<int>(clockSource_->load() + 0.5f); } // 0 LFO, 1 host, 2 own tempo
+    int quality() const noexcept { return static_cast<int>(quality_->load() + 0.5f); } // 0 normal, 1 HQ, 2 HQ when rendered offline
     double tempo() const noexcept { return static_cast<double>(tempo_->load()); }
     bool mpe() const noexcept { return more_[17]->load() > 0.5f; }
     bool midiOut() const noexcept { return midiOut_->load() > 0.5f; } // the sequencer's and the arpeggio's notes go to the host
@@ -297,6 +300,7 @@ class PanelReader {
     std::atomic<float>* tempo_;
     std::atomic<float>* drift_;
     std::atomic<float>* vcfSaturation_;
+    std::atomic<float>* quality_;
     std::atomic<float>* more_[25]; // filterEnv ... reverbMix, in the order of their ids
     std::atomic<float>* osc_[27];  // vco2Level ... filterType, likewise
 };

@@ -69,7 +69,7 @@ TEST_CASE("parameter IDs are unique and every one reaches the panel", "[plugin]"
     for (auto* parameter : p.getParameters())
         if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(parameter)) ids.addIfNotAlreadyThere(withId->paramID);
     CHECK(ids.size() == p.getParameters().size());
-    CHECK(ids.size() == 129);
+    CHECK(ids.size() == 130);
 
     setChoice(p, sh1010plug::id::vcoRange, 5);
     setChoice(p, sh1010plug::id::transpose, 2);
@@ -1990,4 +1990,23 @@ TEST_CASE("MIDI OUT sends the chords of the steps in poly mode and the notes of 
         REQUIRE(begun.size() >= 6);
         for (size_t i = 0; i < 6; ++i) CHECK(begun[i] == std::vector<int>{60, 64, 67}[i % 3]);
     }
+}
+
+TEST_CASE("QUALITY runs the voices at four times the rate in HQ, and when rendered offline", "[plugin]") {
+    DonaldSH1010Processor p;
+    p.prepareToPlay(48000.0, 256);
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer midi;
+    const auto rate = [&] {
+        p.processBlock(buffer, midi);
+        return p.oversampling();
+    };
+    CHECK(rate() == 2); // by default HQ only offline
+    p.setNonRealtime(true);
+    CHECK(rate() == 4);
+    setChoice(p, sh1010plug::id::quality, 0);
+    CHECK(rate() == 2);
+    p.setNonRealtime(false);
+    setChoice(p, sh1010plug::id::quality, 1);
+    CHECK(rate() == 4);
 }

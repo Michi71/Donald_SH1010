@@ -138,7 +138,14 @@ class DonaldSH1010Processor final : public juce::AudioProcessor, private juce::T
     static Sequence decodeSteps(const juce::String& steps);
     static Sequence factoryPattern(size_t slot); // empty where there is none
 
+    int oversampling() const noexcept { return synth_.oversampling(); } // for the tests
+
   private:
+    // The QUALITY switch: HQ, or HQ while the host renders offline.
+    bool highQuality() const noexcept {
+        const int quality = reader_.quality();
+        return quality == 1 || (quality == 2 && isNonRealtime());
+    }
 
     sh1010::Synth synth_;
     sh1010::Doubling doubling_;

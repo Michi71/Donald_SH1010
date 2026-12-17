@@ -1902,3 +1902,60 @@ TEST_CASE("saturated, the filter still sings at its cutoff and stays within boun
     CHECK(peak(loud) < 3.0f);
     CHECK(rms(loud) > 0.05f);
 }
+
+// ---- Beyond the SH-101: the HQ mode ---------------------------------------------
+
+TEST_CASE("the HQ mode doubles the voices' rate again, also while notes sound", "[voice][modern]") {
+    Synth synth;
+    synth.panel = Panel{};
+    synth.panel.vcaMode = VcaMode::Gate;
+    synth.prepare(kRate);
+    CHECK(synth.oversampling() == 2);
+    synth.noteOn(57);
+    render(synth, 0.3);
+    const float before = rms(render(synth, 0.5));
+    synth.setHighQuality(true);
+    CHECK(synth.oversampling() == 4);
+    const auto after = render(synth, 1.0);
+    CHECK(frequency(after) == Approx(220.0).epsilon(0.001)); // the same pitch, the note goes on
+    CHECK(rms(after) == Approx(before).epsilon(0.02));       // at the same level
+    CHECK(peak(after) < 2.0f * peak(render(synth, 0.1)));    // and without a jump
+
+    Synth fast;
+    fast.setHighQuality(true); // before prepare(): it counts from there
+    fast.prepare(96000.0);
+    CHECK(fast.oversampling() == 2);
+    fast.setHighQuality(false);
+    CHECK(fast.oversampling() == 1);
+}
+
+TEST_CASE("the HQ mode folds back less of what the voices make above the band", "[voice][modern]") {
+    // A pulse through the saturating filter, or through the drive: the strongest tone between the harmonics.
+    const auto worstFold = [](bool high, int note, float saturation, float drive) {
+        Synth synth;
+        synth.panel = Panel{};
+        synth.panel.vcaMode = VcaMode::Gate;
+        synth.panel.pulseLevel = 1.0f;
+        synth.panel.cutoff = note < 90 ? 0.6f : 0.85f;
+        synth.panel.resonance = 0.5f;
+        synth.panel.filterSaturation = saturation;
+        synth.panel.drive = drive;
+        synth.setHighQuality(high);
+        synth.prepare(kRate);
+        synth.noteOn(note);
+        render(synth, 0.3);
+        const auto x = render(synth, 0.5);
+        const double f0 = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+        float worst = 0.0f;
+        for (double hz = 100.0; hz < 20000.0; hz += 13.0) {
+            const double h = hz / f0;
+            if (std::abs(h - std::round(h)) * f0 < 40.0) continue; // near a harmonic
+            worst = std::max(worst, tone(x, hz));
+        }
+        return 20.0 * std::log10(worst / tone(x, f0));
+    };
+    // The saturating filter at C5: -65 dB, in HQ -92 dB.
+    CHECK(worstFold(true, 72, 1.0f, 0.0f) < worstFold(false, 72, 1.0f, 0.0f) - 20.0);
+    // The drive at E7: -51 dB, in HQ -84 dB.
+    CHECK(worstFold(true, 100, 0.0f, 0.6f) < worstFold(false, 100, 0.0f, 0.6f) - 20.0);
+}

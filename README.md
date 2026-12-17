@@ -343,6 +343,13 @@ it is heard until it is switched in or turned up.
   had before the resonance raised it, so that the self-oscillation stays on
   its pitch (0.6 % sharp at the top) and loses no more than 7 dB. At zero
   the filter is the measured one.
+- **QUALITY / OVERSAMPLING:** the voices run at twice the output's rate
+  (at 88.2 and 96 kHz at the output's rate). **HQ** doubles that again: what
+  the saturating filter, the drive, hard sync or fast filter FM make above
+  the audible band then folds back far less (with the filter saturated at
+  C5, from -65 to -92 dB below the tone), at about twice the processor's
+  load. **HQ OFFLINE**, the default, uses it only while the host renders a
+  mixdown, so that playing costs no more. The switch is not part of a patch.
 - **Ratchet and chance:** in the step editor each step has two more fields.
   A click on **x1** goes round 1, 2, 3, 4: the step sounds that often within
   its time. A click on **%** goes round 100, 75, 50, 25: in that many of a

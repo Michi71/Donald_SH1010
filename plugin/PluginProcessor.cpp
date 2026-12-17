@@ -329,6 +329,7 @@ void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock
     midiOut_.ensureSize(4096); // nothing is allocated while it plays
     midiOutNotes_.reset();
     reader_.read(synth_.panel);
+    synth_.setHighQuality(highQuality());
     synth_.prepare(sampleRate);
     doubling_.prepare(sampleRate);
     chorus_.prepare(sampleRate);
@@ -428,6 +429,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     }
 
     reader_.read(synth_.panel);
+    synth_.setHighQuality(highQuality());
 
     // The host's tempo, and where its transport stands while it runs.
     double bpm = 120.0;
