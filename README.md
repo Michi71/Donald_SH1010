@@ -24,8 +24,8 @@ pass, high pass and notch besides the low pass, 12 dB slope, filter FM,
 saturating stages; a second LFO, a third envelope and a modulation matrix
 of four rows; a step editor with slide, gate length, velocity, ratchet and
 chance per step; drive, doubling, phaser or flanger, chorus and ensemble,
-delay and reverb; Scala tunings; 64 patch and pattern slots with 60 factory patches; sequencer and arpeggio in
-poly mode with chords to a step; recording into the sequence that plays,
+delay and reverb; Scala tunings; 64 patch and pattern slots with 60
+factory patches; sequencer and arpeggio in poly mode with chords to a step; recording into the sequence that plays,
 the sequence as a MIDI file by drag and drop and a MIDI file onto the
 steps, a MIDI output for sequencer and arpeggio; a window that can be
 resized; MIDI learn (right click a
@@ -71,6 +71,12 @@ ctest --test-dir Builds --output-on-failure
 Requires CMake 3.25+, Ninja and a C++20 compiler. `-DSH1010_LTO=OFF` for faster
 development builds. Plugins land in `Builds/DonaldSH1010_artefacts/Release/`.
 A picture of the panel: `SH1010_SNAPSHOT=/path/ui.png ./Builds/Tests "[.snapshot]"`.
+
+The tests include golden renders: every factory patch plays the same short
+phrase, and its spectrum, in third-octave bands, must stay within a decibel
+of the one kept in `tests/golden/factory_spectra.txt`. A change of the sound
+that is meant is taken in by rendering the references anew:
+`SH1010_GOLDEN_UPDATE=1 ./Builds/Tests "[golden]"`.
 
 ## Layout
 

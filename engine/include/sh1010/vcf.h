@@ -51,15 +51,15 @@ class Vcf {
     // saturation: how hard the stages' OTAs limit, as the inverse of the
     // difference at which tanh begins to bend (0: not at all).
     float process(float in, float g, float k, bool twoPole = false, FilterType type = FilterType::LowPass, float saturation = 0.0f) {
-        // Each stage gives a * u + b for its input u: y = (g * in * u + s) / (1 + g * out), where in and
+        // Each stage gives a * u + b for its input u: y = (g * bend * u + s) / (1 + g * out), where bend and
         // out are the slopes of the tanh at its input and its output (both 1 while it is linear).
         float a[4], b[4];
         const float raise = std::sqrt(1.0f + k); // what the input is raised by, below
         if (saturation > 0.0f) saturation /= raise;  // the stages bend at the level the input had before that
         for (int stage = 0; stage < 4; ++stage) {
-            const float in = saturation > 0.0f ? slope(x_[stage] * saturation) : 1.0f;
+            const float bend = saturation > 0.0f ? slope(x_[stage] * saturation) : 1.0f;
             const float d = 1.0f / (1.0f + g);
-            a[stage] = g * in * d;
+            a[stage] = g * bend * d;
             b[stage] = s_[stage] * d;
         }
         // The output of the cascade is A * u + S for the input u.

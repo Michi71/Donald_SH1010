@@ -229,9 +229,9 @@ struct NoteModulationSink {
 
 class ModulatableParameter final : public juce::AudioParameterFloat, public clap_juce_extensions::clap_juce_parameter_capabilities {
   public:
-    ModulatableParameter(const juce::ParameterID& parameterId, const juce::String& name, juce::NormalisableRange<float> range, float def,
-                         const juce::AudioParameterFloatAttributes& attributes, sh1010::NoteTarget target)
-        : juce::AudioParameterFloat(parameterId, name, range, def, attributes), target_(target) {}
+    ModulatableParameter(const juce::ParameterID& parameterId, const juce::String& parameterName, juce::NormalisableRange<float> values,
+                         float def, const juce::AudioParameterFloatAttributes& attributes, sh1010::NoteTarget target)
+        : juce::AudioParameterFloat(parameterId, parameterName, values, def, attributes), target_(target) {}
 
     bool supportsMonophonicModulation() override { return true; }
     bool supportsPolyphonicModulation() override { return true; }

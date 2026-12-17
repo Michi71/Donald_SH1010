@@ -52,6 +52,16 @@ include(PamplejuceFunctions)
 
 add_subdirectory(JUCE)
 add_subdirectory(modules/clap-juce-extensions EXCLUDE_FROM_ALL)
+# Its headers reach the plug-in's own code (the parameters modulate per note): as the headers of a system, so that
+# their warnings are not ours.
+foreach(clapTarget IN ITEMS clap_juce_extensions clap clap-helpers)
+  if(TARGET ${clapTarget})
+    get_target_property(clapIncludes ${clapTarget} INTERFACE_INCLUDE_DIRECTORIES)
+    if(clapIncludes)
+      set_target_properties(${clapTarget} PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${clapIncludes}")
+    endif()
+  endif()
+endforeach()
 
 # The engine: plain C++20, no JUCE.
 add_subdirectory(engine)
@@ -136,5 +146,7 @@ if(NOT MSVC)
   target_compile_options(TestWarnings INTERFACE -Wno-float-equal)
 endif()
 target_link_libraries(Tests PRIVATE TestWarnings)
+# Where the golden renders keep their reference spectra (tests/golden_test.cpp).
+target_compile_definitions(Tests PRIVATE SH1010_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
 
 include(GitHubENV)

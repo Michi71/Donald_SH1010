@@ -1184,8 +1184,8 @@ class Synth {
             double increment = hz / fs_;
             const bool fm = fmOn_;
             if (fm) {
-                const float depth = std::clamp(panel.vco2Fm + panel.vco2FmEnv * env, 0.0f, 1.0f);
-                increment *= std::max(1.0e-6, 1.0 + static_cast<double>(cal::kVcoFmIndex * depth * depth * voice.fmLast));
+                const float fmDepth = std::clamp(panel.vco2Fm + panel.vco2FmEnv * env, 0.0f, 1.0f);
+                increment *= std::max(1.0e-6, 1.0 + static_cast<double>(cal::kVcoFmIndex * fmDepth * fmDepth * voice.fmLast));
             }
             const Vco::Out vco = voice.vco.process(increment, width, panel.subMode);
 
