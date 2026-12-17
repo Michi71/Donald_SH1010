@@ -20,6 +20,11 @@ struct FactoryPreset {
 // this instrument; none is taken from another one's sound bank.
 const std::vector<FactoryPreset>& factoryPresets();
 
+// The categories a patch may have (besides none), as the memory and the patch files keep them.
+inline constexpr const char* kPatchCategories[] = {"Bass", "Lead", "Pad", "Keys", "Pluck", "Brass", "Bells", "Sequence", "Effect"};
+// The category of a factory patch, by its name; empty for none (Init, and every name that is not a factory patch's).
+const char* factoryCategory(const char* name);
+
 // A factory pattern: the sequencer's steps for the patch in the slot of the same number.
 struct FactoryPattern {
     int slot;

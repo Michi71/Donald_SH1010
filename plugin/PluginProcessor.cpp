@@ -69,7 +69,10 @@ DonaldSH1010Processor::DonaldSH1010Processor()
     const auto& factory = sh1010plug::factoryPresets();
     for (size_t slot = 0; slot < patches_.size(); ++slot) {
         patches_[slot] = factoryPatch(slot);
-        if (slot < factory.size()) patchNames_[slot] = factory[slot].name;
+        if (slot < factory.size()) {
+            patchNames_[slot] = factory[slot].name;
+            patchCategories_[slot] = sh1010plug::factoryCategory(factory[slot].name);
+        }
         patterns_[slot] = factoryPattern(slot);
     }
     startTimerHz(50);
@@ -201,8 +204,9 @@ void DonaldSH1010Processor::writePatch(int index) {
     const auto values = panelValues();
     const juce::ScopedLock lock(memoryLock_);
     patches_[static_cast<size_t>(index)] = values;
-    // The name goes along: a patch stored elsewhere is still that patch.
+    // The name and the category go along: a patch stored elsewhere is still that patch.
     patchNames_[static_cast<size_t>(index)] = patchNames_[static_cast<size_t>(currentPatch())];
+    patchCategories_[static_cast<size_t>(index)] = patchCategories_[static_cast<size_t>(currentPatch())];
     currentPatch_.store(index, std::memory_order_relaxed);
     memoryRevision_.fetch_add(1, std::memory_order_relaxed);
 }
@@ -211,6 +215,25 @@ juce::String DonaldSH1010Processor::patchName(int index) const {
     if (index < 0 || index >= kMemorySlots) return {};
     const juce::ScopedLock lock(memoryLock_);
     return patchNames_[static_cast<size_t>(index)];
+}
+
+juce::String DonaldSH1010Processor::knownCategory(const juce::String& category) {
+    for (const auto* known : sh1010plug::kPatchCategories)
+        if (category.trim().equalsIgnoreCase(known)) return known;
+    return {};
+}
+
+juce::String DonaldSH1010Processor::patchCategory(int index) const {
+    if (index < 0 || index >= kMemorySlots) return {};
+    const juce::ScopedLock lock(memoryLock_);
+    return patchCategories_[static_cast<size_t>(index)];
+}
+
+void DonaldSH1010Processor::setPatchCategory(int index, const juce::String& category) {
+    if (index < 0 || index >= kMemorySlots) return;
+    const juce::ScopedLock lock(memoryLock_);
+    patchCategories_[static_cast<size_t>(index)] = knownCategory(category);
+    memoryRevision_.fetch_add(1, std::memory_order_relaxed);
 }
 
 juce::String DonaldSH1010Processor::slotLabel(int index) const {
@@ -233,6 +256,7 @@ void DonaldSH1010Processor::restoreFactoryPatch(int index) {
         const juce::ScopedLock lock(memoryLock_);
         patches_[slot] = factoryPatch(slot);
         patchNames_[slot] = slot < factory.size() ? juce::String(factory[slot].name) : juce::String();
+        patchCategories_[slot] = slot < factory.size() ? juce::String(sh1010plug::factoryCategory(factory[slot].name)) : juce::String();
         memoryRevision_.fetch_add(1, std::memory_order_relaxed);
     }
     if (index == currentPatch()) selectPatch(index);
@@ -247,6 +271,7 @@ void DonaldSH1010Processor::restoreFactoryPatches() {
 juce::String DonaldSH1010Processor::patchFileText() const {
     juce::XmlElement xml(kPatchFileTag);
     xml.setAttribute("name", patchName(currentPatch()));
+    if (const auto category = patchCategory(currentPatch()); category.isNotEmpty()) xml.setAttribute("category", category);
     const auto values = panelValues();
     for (size_t i = 0; i < values.size(); ++i) {
         auto* entry = xml.createNewChildElement("P");
@@ -273,6 +298,10 @@ bool DonaldSH1010Processor::loadPatchFileText(const juce::String& text, int inde
         const juce::ScopedLock lock(memoryLock_);
         patches_[static_cast<size_t>(index)] = values;
         patchNames_[static_cast<size_t>(index)] = xml->getStringAttribute("name").trim().substring(0, 40);
+        // A file from before the categories: a factory patch's name still tells it.
+        patchCategories_[static_cast<size_t>(index)] = xml->hasAttribute("category")
+                                                           ? knownCategory(xml->getStringAttribute("category"))
+                                                           : juce::String(sh1010plug::factoryCategory(patchNames_[static_cast<size_t>(index)].toRawUTF8()));
         memoryRevision_.fetch_add(1, std::memory_order_relaxed);
     }
     selectPatch(index); // out-of-range values are brought within the parameters' ranges here
@@ -821,6 +850,7 @@ void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
     memory.setProperty(kCurrentPatchProperty, currentPatch(), nullptr);
     memory.setProperty("factory", kFactoryVersion, nullptr); // which of the factory patches the saving version had
     memory.setProperty(kCurrentPatternProperty, currentPattern(), nullptr);
+    memory.setProperty("categories", 1, nullptr); // a slot without a category property has none
     {
         const juce::ScopedLock lock(memoryLock_);
         for (int slot = 0; slot < kMemorySlots; ++slot) {
@@ -828,6 +858,8 @@ void DonaldSH1010Processor::getStateInformation(juce::MemoryBlock& destData) {
             for (const float value : patches_[static_cast<size_t>(slot)]) values.add(exactText(value));
             memory.setProperty("patch" + juce::String(slot), values.joinIntoString(" "), nullptr);
             if (patchNames_[static_cast<size_t>(slot)].isNotEmpty()) memory.setProperty("name" + juce::String(slot), patchNames_[static_cast<size_t>(slot)], nullptr);
+            if (patchCategories_[static_cast<size_t>(slot)].isNotEmpty())
+                memory.setProperty("category" + juce::String(slot), patchCategories_[static_cast<size_t>(slot)], nullptr);
             if (patterns_[static_cast<size_t>(slot)].length > 0)
                 memory.setProperty("pattern" + juce::String(slot), encodeSteps(patterns_[static_cast<size_t>(slot)]), nullptr);
         }
@@ -876,6 +908,10 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
                     patchNames_[static_cast<size_t>(slot)] = factory[static_cast<size_t>(slot)].name;
                 }
             }
+            // A state from before the categories: a factory patch's name still tells it.
+            patchCategories_[static_cast<size_t>(slot)] = memory.hasProperty("categories")
+                                                              ? knownCategory(memory.getProperty("category" + juce::String(slot)).toString())
+                                                              : juce::String(sh1010plug::factoryCategory(patchNames_[static_cast<size_t>(slot)].toRawUTF8()));
         }
         memoryRevision_.fetch_add(1, std::memory_order_relaxed);
         currentPatch_.store(juce::jlimit(0, kMemorySlots - 1, static_cast<int>(memory.getProperty(kCurrentPatchProperty, 0))));

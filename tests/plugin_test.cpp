@@ -2170,3 +2170,59 @@ TEST_CASE("A and B keep two versions of the patch to compare", "[plugin][history
     p.compare(1);
     CHECK(cutoff->getValue() == Catch::Approx(patch));
 }
+
+TEST_CASE("a patch has a category, which the memory, the state and the patch file keep", "[plugin][memory]") {
+    DonaldSH1010Processor p;
+    // The factory patches have theirs, Init has none.
+    CHECK(p.patchCategory(0).isEmpty());
+    CHECK(p.patchCategory(1) == "Bass"); // Round Bass
+    for (size_t slot = 1; slot < sh1010plug::factoryPresets().size(); ++slot) {
+        INFO(sh1010plug::factoryPresets()[slot].name);
+        CHECK(p.patchCategory(static_cast<int>(slot)).isNotEmpty());
+    }
+    // Only those of the list; any case.
+    p.setPatchCategory(0, "pad");
+    CHECK(p.patchCategory(0) == "Pad");
+    p.setPatchCategory(0, "Jazz");
+    CHECK(p.patchCategory(0).isEmpty());
+
+    // WRITE takes it along.
+    p.selectPatch(1);
+    p.writePatch(63);
+    CHECK(p.patchCategory(63) == "Bass");
+
+    // The state keeps it, none included.
+    p.setPatchCategory(63, "Lead");
+    p.setPatchCategory(1, {});
+    juce::MemoryBlock state;
+    p.getStateInformation(state);
+    DonaldSH1010Processor q;
+    q.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    CHECK(q.patchCategory(63) == "Lead");
+    CHECK(q.patchCategory(1).isEmpty());
+    CHECK(q.patchCategory(2) == "Bass");
+
+    // A state from before the categories: a factory patch's name tells it.
+    auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    REQUIRE(xml != nullptr);
+    for (auto* memory : xml->getChildIterator())
+        if (memory->hasAttribute("categories")) {
+            memory->removeAttribute("categories");
+            for (int slot = 0; slot < DonaldSH1010Processor::kMemorySlots; ++slot) memory->removeAttribute("category" + juce::String(slot));
+        }
+    juce::MemoryBlock old;
+    juce::AudioProcessor::copyXmlToBinary(*xml, old);
+    DonaldSH1010Processor r;
+    r.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+    CHECK(r.patchCategory(1) == "Bass");
+    CHECK(r.patchCategory(63) == "Bass"); // Round Bass, written there
+
+    // The patch file.
+    p.selectPatch(63);
+    const auto text = p.patchFileText();
+    CHECK(text.contains("category=\"Lead\""));
+    REQUIRE(q.loadPatchFileText(text, 40));
+    CHECK(q.patchCategory(40) == "Lead");
+    REQUIRE(q.loadPatchFileText(text.replace(" category=\"Lead\"", ""), 41)); // from before: by the name
+    CHECK(q.patchCategory(41) == "Bass");
+}

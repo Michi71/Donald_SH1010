@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Michi71
 #include "PluginEditor.h"
 
+#include "FactoryPresets.h"
+
 #include "MidiImport.h"
 #include "PatchImport.h"
 #include "Skin.h"
@@ -570,6 +572,29 @@ void DonaldSH1010Panel::showPatchMenu() {
     menu.addItem(2, "Restore the factory patch of " + DonaldSH1010Processor::slotName(slot));
     menu.addItem(3, "Restore all factory patches ...");
     menu.addSeparator();
+    // The categories: the selected patch's, and every patch by its category.
+    const auto category = processor_.patchCategory(slot);
+    juce::PopupMenu categories, byCategory;
+    categories.addItem(100, "None", true, category.isEmpty());
+    for (int i = 0; i < static_cast<int>(std::size(sh1010plug::kPatchCategories)); ++i) {
+        const juce::String name = sh1010plug::kPatchCategories[i];
+        categories.addItem(101 + i, name, true, category == name);
+    }
+    const int none = static_cast<int>(std::size(sh1010plug::kPatchCategories));
+    for (int i = 0; i <= none; ++i) {
+        const juce::String name = i < none ? juce::String(sh1010plug::kPatchCategories[i]) : juce::String();
+        juce::PopupMenu patches;
+        int count = 0;
+        for (int index = 0; index < DonaldSH1010Processor::kMemorySlots; ++index)
+            if (processor_.patchCategory(index) == name) {
+                patches.addItem(1000 + index, processor_.slotLabel(index), true, index == slot);
+                ++count;
+            }
+        if (count > 0) byCategory.addSubMenu((i < none ? name : juce::String("No category")) + " (" + juce::String(count) + ")", patches);
+    }
+    menu.addSubMenu("Category of " + DonaldSH1010Processor::slotName(slot), categories);
+    menu.addSubMenu("Patches by category", byCategory);
+    menu.addSeparator();
     menu.addItem(4, "Save the panel as a patch file ...");
     menu.addItem(5, "Load a patch file into " + DonaldSH1010Processor::slotName(slot) + " ...");
     menu.addSeparator();
@@ -607,6 +632,10 @@ void DonaldSH1010Panel::showPatchMenu() {
                                            if (!file.withFileExtension("sh1010").replaceWithText(processor_.patchFileText()))
                                                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Patch", file.getFileName() + " could not be written.");
                                        });
+        } else if (choice >= 1000) {
+            patchSlot_.setSelectedId(choice - 1000 + 1); // selects it
+        } else if (choice >= 100) {
+            processor_.setPatchCategory(slot, choice == 100 ? juce::String() : juce::String(sh1010plug::kPatchCategories[choice - 101]));
         } else if (choice == 6) {
             processor_.copyToOtherSide();
         } else if (choice == 5) {

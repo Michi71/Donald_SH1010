@@ -75,6 +75,9 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     int currentPattern() const noexcept { return currentPattern_.load(std::memory_order_relaxed); }
     juce::String patchName(int index) const; // empty: a slot without a name
     juce::String slotLabel(int index) const; // "2-3 Name"
+    // The patch's category: one of sh1010plug::kPatchCategories, or empty for none.
+    juce::String patchCategory(int index) const;
+    void setPatchCategory(int index, const juce::String& category); // one that is not in the list: none
     // Counts up when a name of the memory changes, for the editor's list.
     int memoryRevision() const noexcept { return memoryRevision_.load(std::memory_order_relaxed); }
     void selectPatch(int index);   // sets the panel from the slot
@@ -246,7 +249,8 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
 
     float wheelBendSent_ = 0.0f, wheelModSent_ = 0.0f; // audio thread
     mutable juce::CriticalSection memoryLock_; // the two memories
-    std::array<juce::String, kMemorySlots> patchNames_;
+    std::array<juce::String, kMemorySlots> patchNames_, patchCategories_;
+    static juce::String knownCategory(const juce::String& category); // as in the list, or empty
     PatchValues defaultPatch() const;       // the parameters' defaults
     PatchValues factoryPatch(size_t slot) const; // the defaults for a slot without a factory patch
     std::atomic<int> memoryRevision_{0};

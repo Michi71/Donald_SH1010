@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 
 #include "Parameters.h"
 
@@ -131,6 +132,73 @@ const std::vector<FactoryPattern>& factoryPatterns() {
               play(36, {}, 112), rest(), with(play(60, {64, 67, 71}), 30), rest(), play(36, {}, 104), with(play(60, {64, 67, 71}, 90), 30), with(play(60, {64, 67, 71}, 85), 50, 3), rest()}},
     };
     return patterns;
+}
+
+const char* factoryCategory(const char* name) {
+    static const std::pair<const char*, const char*> categories[] = {
+        {"Round Bass", "Bass"},
+        {"Acid Line", "Bass"},
+        {"Sub Bass", "Bass"},
+        {"Pulse Bass", "Bass"},
+        {"Rubber Bass", "Bass"},
+        {"Drive Bass", "Bass"},
+        {"FM Growl", "Bass"},
+        {"Wobble Bass", "Bass"},
+        {"Octave Bass", "Bass"},
+        {"Sine Sub Bass", "Bass"},
+        {"Wave Bass", "Bass"},
+        {"Saw Lead", "Lead"},
+        {"Square Lead", "Lead"},
+        {"PWM Lead", "Lead"},
+        {"Resonant Lead", "Lead"},
+        {"Unison Lead", "Lead"},
+        {"Glide Lead", "Lead"},
+        {"Octave Lead", "Lead"},
+        {"Hollow Lead", "Lead"},
+        {"Sync Lead", "Lead"},
+        {"Sync Sweep", "Lead"},
+        {"Fifth Lead", "Lead"},
+        {"Detuned Saws", "Lead"},
+        {"Formant Voice", "Lead"},
+        {"Wheel Morph", "Lead"},
+        {"Aftertouch Lead", "Lead"},
+        {"Soft Pad", "Pad"},
+        {"String Ensemble", "Pad"},
+        {"Wide Unison Pad", "Pad"},
+        {"Wave Sweep Pad", "Pad"},
+        {"Glass Pad", "Pad"},
+        {"High Pass Strings", "Pad"},
+        {"Notch Phase Pad", "Pad"},
+        {"Cathedral", "Pad"},
+        {"Poly Saw", "Keys"},
+        {"Organ", "Keys"},
+        {"Hollow Keys", "Keys"},
+        {"Phaser Clav", "Keys"},
+        {"Stab Machine", "Keys"},
+        {"Pluck Keys", "Pluck"},
+        {"Brass", "Brass"},
+        {"Velocity Brass", "Brass"},
+        {"Slide Brass", "Brass"},
+        {"Glass Bells", "Bells"},
+        {"Ring Bell", "Bells"},
+        {"Digital Bells", "Bells"},
+        {"Broken Glass", "Bells"},
+        {"Sequence Pluck", "Sequence"},
+        {"Sequence Bass", "Sequence"},
+        {"Arpeggio Glass", "Sequence"},
+        {"Wave Sequence", "Sequence"},
+        {"Chord Stream", "Sequence"},
+        {"Noise Hat", "Effect"},
+        {"Laser Zap", "Effect"},
+        {"Wind", "Effect"},
+        {"Random Burble", "Effect"},
+        {"Ring Drone", "Effect"},
+        {"Band Pass Sweep", "Effect"},
+        {"Flanger Jet", "Effect"},
+    };
+    for (const auto& [patch, category] : categories)
+        if (std::strcmp(patch, name) == 0) return category;
+    return "";
 }
 
 } // namespace sh1010plug

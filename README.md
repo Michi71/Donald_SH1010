@@ -193,6 +193,11 @@ instrument described above.
   panel as a patch file (`.sh1010`, the parameters by name) and load such a
   file into the selected slot, or copy the panel into the other version of
   A/B.
+- **Categories:** each patch may have one of Bass, Lead, Pad, Keys, Pluck,
+  Brass, Bells, Sequence and Effect; the factory patches come with theirs.
+  MENU sets the selected patch's, and lists all patches by category to
+  choose one from. WRITE takes the category along, and the state and the
+  patch file keep it.
 - **UNDO** and **REDO** (also Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z) go back and
   forth through the changes of the sound: a turn of a knob becomes one step
   once the panel has rested for 0.4 s, and so does a patch selected. The last 100 steps are kept while the plug-in is open.
