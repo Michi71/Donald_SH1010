@@ -235,8 +235,12 @@ class ModulatableParameter final : public juce::AudioParameterFloat, public clap
 
     bool supportsMonophonicModulation() override { return true; }
     bool supportsPolyphonicModulation() override { return true; }
-    void applyMonophonicModulation(double amount) override { monophonic_.store(static_cast<float>(amount), std::memory_order_relaxed); }
+    // A host's amount that is not a number (NaN, infinite) is taken as none: it would stick in the filters.
+    void applyMonophonicModulation(double amount) override {
+        monophonic_.store(std::isfinite(amount) ? static_cast<float>(amount) : 0.0f, std::memory_order_relaxed);
+    }
     void applyPolyphonicModulation(int32_t noteId, int16_t /*port*/, int16_t channel, int16_t key, double amount) override {
+        if (!std::isfinite(amount)) amount = 0.0;
         if (auto* sink = sink_.load(std::memory_order_acquire)) sink->noteModulation(noteId, channel, key, target_, static_cast<float>(amount));
     }
 

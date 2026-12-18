@@ -125,8 +125,7 @@ void DonaldSH1010Processor::selectPatch(int index) {
         values = patches_[static_cast<size_t>(index)];
     }
     currentPatch_.store(index, std::memory_order_relaxed);
-    compareKept_ = {};
-    compareSide_ = 0;
+    compareReset_.store(true, std::memory_order_release);
     setPanel(values);
 }
 
@@ -181,7 +180,14 @@ void DonaldSH1010Processor::redo() {
     settling_ = -1;
 }
 
+void DonaldSH1010Processor::takeCompareReset() {
+    if (!compareReset_.exchange(false, std::memory_order_acq_rel)) return;
+    compareKept_ = {};
+    compareSide_ = 0;
+}
+
 void DonaldSH1010Processor::compare(int side) {
+    takeCompareReset();
     side = juce::jlimit(0, 1, side);
     if (side == compareSide_) return;
     compared_[static_cast<size_t>(compareSide_)] = panelValues();
@@ -195,6 +201,7 @@ void DonaldSH1010Processor::compare(int side) {
 }
 
 void DonaldSH1010Processor::copyToOtherSide() {
+    takeCompareReset();
     const auto other = static_cast<size_t>(1 - compareSide_);
     compared_[other] = panelValues();
     compareKept_[other] = true;
@@ -476,6 +483,7 @@ void DonaldSH1010Processor::applyMidiControls() {
 
 void DonaldSH1010Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     midiOut_.ensureSize(4096); // nothing is allocated while it plays
+    midiIn_.ensureSize(4096);
     midiOutNotes_.reset();
     reader_.read(synth_.panel);
     synth_.setHighQuality(highQuality());
@@ -546,7 +554,9 @@ void DonaldSH1010Processor::noteModulation(int32_t noteId, int16_t channel, int1
                 return;
             }
     if (key >= 0) {
-        synth_.setNoteModulation(key, target, amount);
+        // Only for a key that plays: a modulation of a note that has ended would stay with the next on its key.
+        const bool clapKey = std::any_of(clapNotes_.begin(), clapNotes_.end(), [&](const ClapNote& n) { return n.active && n.key == key; });
+        if (clapKey || synth_.keySounding(key)) synth_.setNoteModulation(key, target, amount);
         return;
     }
     for (const auto& n : clapNotes_) // every note, or every one of a channel
@@ -616,8 +626,13 @@ void DonaldSH1010Processor::handleMidi(const juce::MidiMessage& message) {
     if (message.isController() && !ofNote) midiLearn_.controller(message.getControllerNumber(), message.getControllerValue());
     if (message.isSysEx()) { // MTS SysEx: a tuning sent over MIDI
         if (mts_ != nullptr) {
-            MTS_ParseMIDIDataU(mts_, message.getRawData(), message.getRawDataSize());
-            if (MTS_HasReceivedMTSSysEx(mts_)) mtsSysEx_.store(true, std::memory_order_relaxed);
+            const auto* data = message.getRawData();
+            const int size = message.getRawDataSize();
+            MTS_ParseMIDIDataU(mts_, data, size);
+            // Only a tuning message (F0 7E/7F <device> 08 ...) takes over from a scale file: the client remembers
+            // that one ever came, and any other SysEx would bring the old tuning back.
+            const bool tuning = size >= 4 && (data[1] == 0x7E || data[1] == 0x7F) && data[3] == 0x08;
+            if (tuning && MTS_HasReceivedMTSSysEx(mts_)) mtsSysEx_.store(true, std::memory_order_relaxed);
             updateTuning(); // the notes that follow in this block are tuned already
         }
         return;
@@ -678,15 +693,25 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         wheelModSent_ = mod;
         handleMidi(juce::MidiMessage::controllerEvent(1, 1, juce::jlimit(0, 127, juce::roundToInt(mod * 127.0f))));
     }
-    // CLAP's notes, which came with their ids, join the others here.
-    for (int i = 0; i < clapNoteEventCount_; ++i) {
-        const auto& e = clapNoteEvents_[static_cast<size_t>(i)];
-        const int at = juce::jlimit(0, juce::jmax(0, numSamples - 1), e.time);
-        midi.addEvent(e.on ? juce::MidiMessage::noteOn(e.channel + 1, e.key, e.velocity) : juce::MidiMessage::noteOff(e.channel + 1, e.key, e.velocity), at);
+    // CLAP's notes, which came with their ids, join the others here: in a buffer of our own, made big enough
+    // before playing, not in the host's, which might have to grow.
+    juce::MidiBuffer* input = &midi;
+    if (clapNoteEventCount_ > 0) {
+        midiIn_.clear();
+        midiIn_.addEvents(midi, 0, -1, 0);
+        for (int i = 0; i < clapNoteEventCount_; ++i) {
+            const auto& e = clapNoteEvents_[static_cast<size_t>(i)];
+            const int at = juce::jlimit(0, juce::jmax(0, numSamples - 1), e.time);
+            // A note on of the least velocity stays one (a velocity that rounds to 0 would be a note off).
+            midiIn_.addEvent(e.on ? juce::MidiMessage::noteOn(e.channel + 1, e.key, static_cast<juce::uint8>(juce::jlimit(1, 127, juce::roundToInt(e.velocity * 127.0f))))
+                                  : juce::MidiMessage::noteOff(e.channel + 1, e.key, e.velocity),
+                             at);
+        }
+        input = &midiIn_;
     }
     clapNoteEventCount_ = 0;
     lastBlockSamples_ = numSamples;
-    if (numSamples > 0) keyboardState.processNextMidiBuffer(midi, 0, numSamples, true); // an empty block leaves the keys for the next
+    if (numSamples > 0) keyboardState.processNextMidiBuffer(*input, 0, numSamples, true); // an empty block leaves the keys for the next
 
     {
         const juce::SpinLock::ScopedTryLockType lock(sequenceLock_);
@@ -755,7 +780,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     const int capacity = scratch_.getNumSamples();
     const bool midiOut = reader_.midiOut();
     midiOut_.clear();
-    auto event = midi.begin();
+    auto event = input->begin();
     int start = 0;
     do {
         const int count = juce::jmin(capacity, numSamples - start);
@@ -764,7 +789,7 @@ void DonaldSH1010Processor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         float* out = numChannels >= 1 ? buffer.getWritePointer(0) + start : scratch_.getWritePointer(2);
         float* right = numChannels >= 2 ? buffer.getWritePointer(1) + start : scratch_.getWritePointer(1);
         int position = 0;
-        for (; event != midi.end(); ++event) {
+        for (; event != input->end(); ++event) {
             const auto meta = *event;
             if (!last && meta.samplePosition >= start + count) break; // of a later part
             const int at = juce::jlimit(0, count, meta.samplePosition - start);
@@ -936,6 +961,7 @@ void DonaldSH1010Processor::setStateInformation(const void* data, int sizeInByte
     if (xml == nullptr || !xml->hasTagName(apvts.state.getType())) return;
     auto state = juce::ValueTree::fromXml(*xml);
     const int version = state.getProperty(kVersionProperty, 1);
+    compareReset_.store(true, std::memory_order_release); // the versions compared were of the sound before
 
     Sequence sequence;
     if (const auto node = state.getChildWithName(kSequenceTag); node.isValid()) {

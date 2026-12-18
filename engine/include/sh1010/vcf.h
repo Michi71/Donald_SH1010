@@ -184,6 +184,13 @@ class VcfBank {
             second[l] = o1;
             u[l] = o3;
         }
+        // A lane whose state is no longer a number (from an input that was not one) starts afresh rather than
+        // staying silent for good.
+        for (size_t l = 0; l < N; ++l)
+            if (!std::isfinite(s_[0][l] + s_[1][l] + s_[2][l] + s_[3][l] + u[l])) {
+                reset(l);
+                u[l] = driven[l] = first[l] = second[l] = 0.0f;
+            }
         // As Vcf takes its output (its ceiling is 1); the type is the same in every lane, so it is asked once.
         static_assert(Vcf::kCeiling == 1.0f);
         if (type == FilterType::LowPass && twoPole)

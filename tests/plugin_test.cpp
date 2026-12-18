@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include <cmath>
+#include <limits>
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
@@ -2094,6 +2095,59 @@ TEST_CASE("CLAP: a note keeps its id, takes modulation of its own, and its end i
     CHECK(info.voice_capacity == 8);
 }
 
+TEST_CASE("CLAP: the quietest note sounds, a modulation that is not a number is none, and an ended note's stays away",
+          "[plugin]") {
+    DonaldSH1010Processor p;
+    setChoice(p, sh1010plug::id::assignMode, 2); // poly
+    p.prepareToPlay(48000.0, 512);
+    juce::AudioBuffer<float> buffer(2, 512);
+    juce::MidiBuffer midi;
+    const auto block = [&] {
+        midi.clear();
+        p.processBlock(buffer, midi);
+        return buffer.getRMSLevel(0, 0, 512);
+    };
+    const auto blocks = [&](int n) {
+        for (int i = 0; i < n; ++i) block();
+        return block();
+    };
+    auto* saw = dynamic_cast<sh1010plug::ModulatableParameter*>(p.apvts.getParameter(sh1010plug::id::mixSaw));
+    REQUIRE(saw != nullptr);
+
+    // A velocity far below a MIDI step is still a note on.
+    auto quiet = clapNote(CLAP_EVENT_NOTE_ON, 1, 57);
+    quiet.velocity = 0.001;
+    p.handleDirectEvent(&quiet.header, 0);
+    blocks(10);
+    CHECK(p.gateLamp());
+    const auto quietOff = clapNote(CLAP_EVENT_NOTE_OFF, 1, 57);
+    p.handleDirectEvent(&quietOff.header, 0);
+    blocks(400);
+
+    // Not a number, from the host: taken as no modulation, and the sound goes on.
+    const auto on = clapNote(CLAP_EVENT_NOTE_ON, 2, 60);
+    p.handleDirectEvent(&on.header, 0);
+    const float sounding = blocks(10);
+    REQUIRE(sounding > 0.01f);
+    saw->applyPolyphonicModulation(2, 0, -1, -1, std::numeric_limits<double>::quiet_NaN());
+    saw->applyMonophonicModulation(std::numeric_limits<double>::infinity());
+    const float after = blocks(10);
+    CHECK(std::isfinite(after));
+    CHECK(after == Catch::Approx(sounding).epsilon(0.1));
+    saw->applyMonophonicModulation(0.0);
+    const auto off = clapNote(CLAP_EVENT_NOTE_OFF, 2, 60);
+    p.handleDirectEvent(&off.header, 0);
+    blocks(400);
+
+    // The saw taken away for key 60 by its key alone, after its note has rung out: the next note on it, from
+    // MIDI (a CLAP note clears its key's modulation anyway), is whole.
+    saw->applyPolyphonicModulation(-1, 0, 0, 60, -1.0);
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.9f), 0);
+    p.processBlock(buffer, midi);
+    CHECK(blocks(10) == Catch::Approx(sounding).epsilon(0.1));
+}
+
 TEST_CASE("undo and redo go through the changes of the sound, each once it has settled", "[plugin][history]") {
     DonaldSH1010Processor p;
     auto* cutoff = p.apvts.getParameter(sh1010plug::id::vcfFreq);
@@ -2146,6 +2200,30 @@ TEST_CASE("undo and redo go through the changes of the sound, each once it has s
     CHECK(cutoff->getValue() == Catch::Approx(patch));
 }
 
+TEST_CASE("undo keeps what can be redone, whatever the values of the patch", "[plugin][history]") {
+    // A value set back goes through the parameter's 0..1 and back: it must come out as it was, or the history
+    // would take the undo for a new change and drop the redo.
+    DonaldSH1010Processor p;
+    const auto settle = [&] {
+        for (int i = 0; i <= DonaldSH1010Processor::kHistorySettle; ++i) p.recordHistory();
+    };
+    juce::Random random(1010);
+    auto& parameters = p.getParameters();
+    for (int trial = 0; trial < 40; ++trial) {
+        for (auto* parameter : parameters)
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter)) ranged->setValueNotifyingHost(random.nextFloat());
+        settle();
+        auto* moved = dynamic_cast<juce::RangedAudioParameter*>(parameters[random.nextInt(parameters.size())]);
+        moved->setValueNotifyingHost(random.nextFloat());
+        settle();
+        if (!p.canUndo()) continue; // the parameter is not part of the patch, or did not move
+        p.undo();
+        settle();
+        INFO("trial " << trial << ", " << moved->getName(40));
+        CHECK(p.canRedo());
+    }
+}
+
 TEST_CASE("A and B keep two versions of the patch to compare", "[plugin][history]") {
     DonaldSH1010Processor p;
     auto* cutoff = p.apvts.getParameter(sh1010plug::id::vcfFreq);
@@ -2169,6 +2247,17 @@ TEST_CASE("A and B keep two versions of the patch to compare", "[plugin][history
     const float patch = cutoff->getValue();
     p.compare(1);
     CHECK(cutoff->getValue() == Catch::Approx(patch));
+
+    // So does a state loaded: B, made before, does not come back over it.
+    juce::MemoryBlock saved;
+    cutoff->setValueNotifyingHost(0.25f);
+    p.getStateInformation(saved);
+    cutoff->setValueNotifyingHost(0.9f); // B, before the load
+    p.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    CHECK(p.compareSide() == 0);
+    CHECK(cutoff->getValue() == Catch::Approx(0.25f));
+    p.compare(1);
+    CHECK(cutoff->getValue() == Catch::Approx(0.25f));
 }
 
 TEST_CASE("a patch has a category, which the memory, the state and the patch file keep", "[plugin][memory]") {
@@ -2268,5 +2357,11 @@ TEST_CASE("MTS SysEx tunes the keys, until a scale file is loaded or cleared", "
     // Equal temperament chosen: the SysEx tuning is gone.
     tuned.clearTuning();
     CHECK(std::abs(rises(tuned, 69, {}) - a) <= a / 200);
+    CHECK(tuned.tuningLabel() == "EQUAL");
+    // A SysEx that is not a tuning (an identity request) does not bring the old one back.
+    const juce::uint8 inquiry[] = {0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7};
+    juce::MidiBuffer other;
+    other.addEvent(juce::MidiMessage(inquiry, static_cast<int>(sizeof(inquiry))), 0);
+    CHECK(std::abs(rises(tuned, 69, other) - a) <= a / 200);
     CHECK(tuned.tuningLabel() == "EQUAL");
 }

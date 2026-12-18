@@ -249,6 +249,7 @@ class Synth {
     // mode the one voice while that key sounds). It stays until it is set to nothing or cleared.
     void setNoteModulation(int key, NoteTarget target, float amount) {
         if (key < 0 || key > 127) return;
+        if (!std::isfinite(amount)) amount = 0.0f; // not a number: none, rather than a filter stuck at NaN
         noteMod_[static_cast<size_t>(key)][static_cast<size_t>(target)] = amount;
         noteModded_.set(static_cast<size_t>(key));
     }
@@ -582,6 +583,10 @@ class Synth {
         if (pick == nullptr) pick = oldestVoice(false);
         pick->retrigger = pick->gate;
         pick->key = note;
+        if (pick->modKey != note) { // a key of its own: none of the last one's modulation
+            pick->noteMod.fill(0.0f);
+            pick->noteModded = false;
+        }
         pick->modKey = note;
         pick->target = pitch;
         pick->glide = panel.portamentoMode == Cpu::Portamento::On;
@@ -1243,7 +1248,7 @@ class Synth {
         vcfs_.process(laneIn, laneG, laneK, laneSaturation, laneActive, panel.filterTwoPole, panel.filterType, filtered);
         float sum = 0.0f, side = 0.0f;
         for (size_t v = 0; v < kVoices; ++v) {
-            const float sounding = filtered[v] * laneGain[v];
+            const float sounding = laneActive[v] != 0.0f ? filtered[v] * laneGain[v] : 0.0f; // a voice at rest adds nothing
             sum += sounding;
             side += sounding * lanePan[v];
         }

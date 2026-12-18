@@ -105,7 +105,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     void redo();
     // A and B: two versions of the patch to compare. Choosing the other one keeps the panel in the one it
     // leaves and puts the other on it; at first the other is a copy. Selecting a patch begins anew with A.
-    int compareSide() const noexcept { return compareSide_; } // 0: A, 1: B
+    int compareSide() const noexcept { return compareReset_.load(std::memory_order_acquire) ? 0 : compareSide_; } // 0: A, 1: B
     void compare(int side);
     void copyToOtherSide(); // the panel into the other version, which stays as it is otherwise
     // What the timer does: a change that has settled becomes a step.
@@ -180,6 +180,10 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     std::array<PatchValues, 2> compared_{};
     std::array<bool, 2> compareKept_{};
     int compareSide_ = 0;
+    // A patch chosen or a state loaded starts A/B afresh. Either may come from a thread other than the editor's,
+    // which alone touches the versions: it is told, and starts afresh when it next asks.
+    std::atomic<bool> compareReset_{false};
+    void takeCompareReset();
 
     // CLAP notes (audio thread). A note is kept from its NOTE_ON until the host has been told of its end.
     struct ClapNote {
@@ -241,6 +245,7 @@ class DonaldSH1010Processor final : public juce::AudioProcessor,
     static constexpr int kScratchSamples = 1024;
     // What goes out to the host: the notes of the sequencer and the arpeggio, on channel 1.
     juce::MidiBuffer midiOut_;
+    juce::MidiBuffer midiIn_; // the host's MIDI with CLAP's notes, when there are any
     std::bitset<128> midiOutNotes_; // the notes that were begun there and not yet ended
     void collectMidiOut(int offset, bool enabled);
     juce::AudioBuffer<float> scratch_{3, kScratchSamples}; // the unison's side signal, and the channels the host does not give

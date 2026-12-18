@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include <sh1010/doubling.h>
@@ -2169,4 +2170,45 @@ TEST_CASE("the voices' filters side by side are the filter, sample for sample", 
             }
             CHECK(worst < 1.0e-4f);
         }
+}
+
+TEST_CASE("a modulation that is not a number leaves the voices sounding", "[voice][modern]") {
+    auto synth = plainSynth();
+    synth.panel.assign = Assign::Poly;
+    render(synth, 0.01);
+    synth.noteOn(57);
+    synth.setNoteModulation(57, NoteTarget::Cutoff, std::numeric_limits<float>::quiet_NaN());
+    synth.setNoteModulation(57, NoteTarget::Resonance, std::numeric_limits<float>::infinity());
+    render(synth, 0.1);
+    const auto sound = render(synth, 0.5);
+    float peak = 0.0f;
+    bool finite = true;
+    for (const float v : sound) {
+        finite = finite && std::isfinite(v);
+        peak = std::max(peak, std::abs(v));
+    }
+    CHECK(finite);
+    CHECK(peak > 0.01f);
+    CHECK(frequency(sound) == Approx(220.0).epsilon(0.002));
+}
+
+TEST_CASE("a filter lane that is no longer a number starts afresh and leaves the others alone", "[voice]") {
+    constexpr size_t N = 8;
+    VcfBank<N> bank;
+    VcfBank<N>::Lanes in{}, g{}, k{}, saturation{}, active{}, out{};
+    for (size_t l = 0; l < N; ++l) {
+        g[l] = 0.1f;
+        k[l] = 1.0f;
+        active[l] = 1.0f;
+        in[l] = 0.5f;
+    }
+    in[3] = std::numeric_limits<float>::quiet_NaN();
+    bank.process(in, g, k, saturation, active, false, FilterType::LowPass, out);
+    in[3] = 0.5f;
+    for (int n = 0; n < 1000; ++n) bank.process(in, g, k, saturation, active, false, FilterType::LowPass, out);
+    for (size_t l = 0; l < N; ++l) {
+        INFO("lane " << l);
+        CHECK(std::isfinite(out[l]));
+        CHECK(out[l] == Catch::Approx(out[0]).margin(1.0e-5));
+    }
 }
