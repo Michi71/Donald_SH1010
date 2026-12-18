@@ -1,8 +1,25 @@
-# Donald SH1010 0.5.0
+# Donald SH1010 0.5.1
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## Fixed in 0.5.1
+- **A/B after loading a session:** a version kept in A or B before a
+  session or preset was loaded could be called back over the loaded sound.
+  Loading now starts A/B afresh, as choosing a patch does.
+- **Silence from a host's modulation:** a CLAP modulation value that is not
+  a number could stop the instrument sounding until it was loaded again.
+  Such a value is now taken as no modulation, and a voice's filter that
+  receives one starts afresh.
+- **MTS SysEx:** after a scale file was loaded or the tuning set to equal,
+  any SysEx message (an identity request, for one) could bring back an
+  earlier MTS SysEx tuning. Only a tuning message does so now.
+- **CLAP notes:** a note struck at the least velocity sounds; a modulation
+  of a note that has ended no longer stays with the next note on its key;
+  and the notes no longer make the plug-in ask for memory while it plays.
+- Nothing else changed: the sound, the patches and the sessions are those
+  of 0.5.0.
 
 ## New in 0.5.0
 
