@@ -1,8 +1,17 @@
-# Donald SH1010 0.5.1
+# Donald SH1010 0.5.2
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## Fixed in 0.5.2
+- **macOS, "damaged" VST3:** macOS could refuse the downloaded VST3 as a
+  damaged file. Its signature was made before the last file was added to the
+  bundle, and so was not valid. All macOS bundles are now signed when they are
+  complete, and every build checks the signatures. They are signed ad hoc, not
+  notarized by Apple: macOS may still ask you to allow them once under System
+  Settings > Privacy & Security.
+- Nothing else changed: the sound, the patches and the sessions are those of 0.5.1.
 
 ## Fixed in 0.5.1
 - **A/B after loading a session:** a version kept in A or B before a
