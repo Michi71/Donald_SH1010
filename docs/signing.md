@@ -6,7 +6,8 @@ them and staples the ticket to each bundle, so that Gatekeeper opens them
 without a warning. This happens in the workflow's step *Sign and notarize
 (macOS)*, with [tools/ci/macos_sign.sh](../tools/ci/macos_sign.sh), on a
 tag and on a run started by hand, and only once the secrets below are set.
-Without them the bundles stay unsigned, as before.
+Without them the bundles keep the ad hoc signature that every macOS build
+gets: valid, but not notarized, so users have to allow them once.
 
 The plug-ins run in the host's process and need no entitlements of their own.
 The standalone app has two ([packaging/Standalone.entitlements](../packaging/Standalone.entitlements)):
