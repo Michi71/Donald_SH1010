@@ -13,7 +13,7 @@ Donald SH1010 is an independent project. It is not affiliated with or
 endorsed by Roland Corporation; "SH-101" is mentioned only to describe the
 inspiration. "Donald SH1010" is a working title.
 
-**Version 0.5.2** – the core is the monosynth: one VCO with a sub oscillator
+**Version 0.5.3** – the core is the monosynth: one VCO with a sub oscillator
 and noise, a four-pole low-pass filter, one envelope, one LFO that doubles
 as the clock, an arpeggio and a 100-step sequencer. With everything else
 switched off, that is what sounds. Around it: unison, up to eight voices and
@@ -34,19 +34,21 @@ does.
 
 ## Download
 
-[**Donald SH1010 0.5.2**](https://github.com/Michi71/Donald_SH1010/releases/tag/v0.5.2)
+[**Donald SH1010 0.5.3**](https://github.com/Michi71/Donald_SH1010/releases/tag/v0.5.3)
 – [latest release](https://github.com/Michi71/Donald_SH1010/releases/latest)
 
 | Platform | File | Formats |
 |---|---|---|
-| macOS (Apple silicon + Intel) | [DonaldSH1010-0.5.2-macOS.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.2/DonaldSH1010-0.5.2-macOS.zip) | VST3, AU, CLAP, Standalone |
-| Windows | [DonaldSH1010-0.5.2-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.2/DonaldSH1010-0.5.2-Windows.zip) | VST3, CLAP |
-| Linux | [DonaldSH1010-0.5.2-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.2/DonaldSH1010-0.5.2-Linux.zip) | VST3, CLAP, Standalone |
+| macOS (Apple silicon + Intel) | [DonaldSH1010-0.5.3-macOS.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.3/DonaldSH1010-0.5.3-macOS.zip) | VST3, AU, CLAP, Standalone |
+| Windows | [DonaldSH1010-0.5.3-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.3/DonaldSH1010-0.5.3-Windows.zip) | VST3, CLAP |
+| Linux | [DonaldSH1010-0.5.3-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.3/DonaldSH1010-0.5.3-Linux.zip) | VST3, CLAP, Standalone |
 
 Copy the plugin into your plug-in folder (macOS: `~/Library/Audio/Plug-Ins/VST3`,
 `Components` for AU, `CLAP`; Windows: `C:\Program Files\Common Files\VST3` and `CLAP`;
-Linux: `~/.vst3`, `~/.clap`). The binaries are not code-signed: on macOS, allow
-them under System Settings → Privacy & Security if Gatekeeper blocks them.
+Linux: `~/.vst3`, `~/.clap`). Releases after 0.5.2 are signed with a
+Developer ID and notarized by Apple on macOS ([docs/signing.md](docs/signing.md)); up to 0.5.2,
+allow the plugins under System Settings → Privacy & Security if Gatekeeper
+blocks them. The Windows binaries are not code-signed.
 There is no standalone app for Windows: unsigned, such an app is taken for an
 unwanted program by Microsoft Defender (seen with Kong M100). The VST3 and
 CLAP are not.
@@ -55,7 +57,7 @@ Check a download against `SHA256SUMS.txt` from the release, or verify where it
 was built:
 
 ```bash
-gh attestation verify DonaldSH1010-0.5.2-macOS.zip -R Michi71/Donald_SH1010
+gh attestation verify DonaldSH1010-0.5.3-macOS.zip -R Michi71/Donald_SH1010
 ```
 
 ## Building
