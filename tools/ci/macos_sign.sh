@@ -30,11 +30,12 @@ timestamp=--timestamp
 
 for b in "${bundles[@]}"; do
   extra=()
+  # (Expanded with ${extra[@]+...} below: macOS's bash 3.2 takes an empty array for unset.)
   # The plug-ins run in the host's process, under the host's entitlements; the
   # app needs its own: the audio input, and loading MTS-ESP's library, which
   # another developer signs.
   [[ "$b" == *.app ]] && extra=(--entitlements "$entitlements")
-  codesign --force --options runtime $timestamp --sign "$identity" "${extra[@]}" "$b"
+  codesign --force --options runtime $timestamp --sign "$identity" ${extra[@]+"${extra[@]}"} "$b"
   codesign --verify --strict --verbose=2 "$b"
 done
 
