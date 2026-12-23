@@ -1,8 +1,15 @@
-# Donald SH1010 0.5.2
+# Donald SH1010 0.5.3
 
 A virtual-analogue synthesizer in the spirit of an early-80s monosynth and
 extended beyond it, as VST3, AU (macOS), CLAP and a standalone app (macOS,
 Linux).
+
+## Changed in 0.5.3
+- **macOS, signed and notarized:** the plugins and the standalone app are now
+  signed with a Developer ID and notarized by Apple. macOS opens them without a
+  warning, and nothing has to be allowed under System Settings > Privacy &
+  Security any more.
+- Nothing else changed: the sound, the patches and the sessions are those of 0.5.2.
 
 ## Fixed in 0.5.2
 - **macOS, "damaged" VST3:** macOS could refuse the downloaded VST3 as a
@@ -195,4 +202,5 @@ The first release.
   are saved and loaded as files.
 - Scala tunings, master tune, host or own tempo with shuffle.
 
-The binaries are not code-signed. Windows gets VST3 and CLAP only.
+The macOS binaries are signed with a Developer ID and notarized by Apple; the
+Windows binaries are not code-signed. Windows gets VST3 and CLAP only.
