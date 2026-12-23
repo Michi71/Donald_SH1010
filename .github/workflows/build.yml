@@ -110,6 +110,17 @@ jobs:
           echo "VST3_PATH=$ARTIFACTS_PATH/VST3/${{ env.PRODUCT_NAME }}.vst3" >> $GITHUB_ENV
           echo "ARTIFACT_NAME=DonaldSH1010-${{ env.VERSION }}-${{ runner.os }}" >> $GITHUB_ENV
 
+      - name: Sign the bundles ad hoc (macOS)
+        # Ad hoc, no Developer ID. JUCE signs the VST3 before it writes moduleinfo.json,
+        # which breaks the seal: macOS then calls a downloaded plugin "damaged".
+        if: runner.os == 'macOS'
+        working-directory: ${{ env.ARTIFACTS_PATH }}
+        run: |
+          for b in VST3/*.vst3 AU/*.component CLAP/*.clap Standalone/*.app; do
+            codesign --force --sign - "$b"
+            codesign --verify --deep --strict --verbose=2 "$b"
+          done
+
       - name: Pluginval
         run: |
           curl -fL --retry 5 --retry-all-errors --retry-delay 10 -O "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_${{ runner.os }}.zip"
@@ -125,7 +136,7 @@ jobs:
 
       # Releases (and runs started by hand) sign the macOS bundles with the
       # Developer ID and notarize them, once the secrets are set (docs/signing.md).
-      # Without them the bundles stay unsigned, as before.
+      # Without them the bundles keep the ad hoc signature from above.
       - name: Sign and notarize (macOS)
         if: runner.os == 'macOS' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         env:
@@ -136,7 +147,7 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
           if [ -z "$MACOS_CERTIFICATE_P12" ]; then
-            echo "::notice::No signing certificate among the secrets: the macOS bundles stay unsigned."
+            echo "::notice::No signing certificate among the secrets: the macOS bundles stay signed ad hoc only."
             exit 0
           fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
