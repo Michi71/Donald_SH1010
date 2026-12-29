@@ -43,7 +43,15 @@ does.
 | Windows | [DonaldSH1010-0.5.3-Windows.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.3/DonaldSH1010-0.5.3-Windows.zip) | VST3, CLAP |
 | Linux | [DonaldSH1010-0.5.3-Linux.zip](https://github.com/Michi71/Donald_SH1010/releases/download/v0.5.3/DonaldSH1010-0.5.3-Linux.zip) | VST3, CLAP, Standalone |
 
-Copy the plugin into your plug-in folder (macOS: `~/Library/Audio/Plug-Ins/VST3`,
+On macOS, [Homebrew](https://brew.sh) installs the AU, VST3, CLAP and standalone app with one line:
+
+```bash
+brew install --cask michi71/tap/donald-sh1010
+```
+
+`brew upgrade` updates them. If you copied the plugin into place by hand before, add `--force`.
+
+Or copy the plugin into your plug-in folder (macOS: `~/Library/Audio/Plug-Ins/VST3`,
 `Components` for AU, `CLAP`; Windows: `C:\Program Files\Common Files\VST3` and `CLAP`;
 Linux: `~/.vst3`, `~/.clap`). The macOS plugins are signed and
 notarized by Apple ([docs/signing.md](docs/signing.md)). The Windows binaries are not code-signed.
